@@ -151,12 +151,9 @@ PortHandleData *Runtime::as_port(GenTL::PORT_HANDLE handle) {
   return checked_cast<PortHandleData>(handle, HandleKind::kPort);
 }
 
-EventHandleData *Runtime::as_event(GenTL::EVENT_HANDLE handle) {
-  return checked_cast<EventHandleData>(handle, HandleKind::kEvent);
-}
-
 PortModel *port_model_from_handle(void *raw_handle) {
-  if (raw_handle == nullptr) {
+  if (raw_handle == nullptr ||
+      reinterpret_cast<std::uintptr_t>(raw_handle) % alignof(BaseHandle) != 0) {
     return nullptr;
   }
 

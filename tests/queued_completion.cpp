@@ -275,7 +275,7 @@ struct Session {
   }
   ~Session() {
     assert(GCUnregisterEvent(stream, EVENT_NEW_BUFFER) == GC_ERR_SUCCESS);
-    assert(EventKill(event) == GC_ERR_SUCCESS);
+    assert(EventKill(event) == GC_ERR_INVALID_HANDLE);
     assert(TLClose(tl) == GC_ERR_SUCCESS);
     assert(GCCloseLib() == GC_ERR_SUCCESS);
     assert(!control.callback);

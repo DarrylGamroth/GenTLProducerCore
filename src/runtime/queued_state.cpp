@@ -149,30 +149,6 @@ Runtime::device_access_status(std::string_view device_id) const {
   return GenTL::DEVICE_ACCESS_STATUS_UNKNOWN;
 }
 
-void Runtime::register_event_handle(EventHandleData *event) {
-  std::scoped_lock lock(event_registry_mutex_);
-  live_events_.insert(event);
-}
-
-EventHandleData *Runtime::acquire_event_handle(GenTL::EVENT_HANDLE handle) {
-  auto *event = static_cast<EventHandleData *>(handle);
-  std::scoped_lock lock(event_registry_mutex_);
-  if (event == nullptr || !live_events_.contains(event)) {
-    return nullptr;
-  }
-  retain_event(event);
-  return event;
-}
-
-EventHandleData *Runtime::retire_event_handle(GenTL::EVENT_HANDLE handle) {
-  auto *event = static_cast<EventHandleData *>(handle);
-  std::scoped_lock lock(event_registry_mutex_);
-  if (event == nullptr || live_events_.erase(event) == 0U) {
-    return nullptr;
-  }
-  return event;
-}
-
 bool retain_event(EventHandleData *event) {
   if (event == nullptr)
     return false;
@@ -211,12 +187,9 @@ PortHandleData *Runtime::as_port(GenTL::PORT_HANDLE handle) {
   return checked_cast<PortHandleData>(handle, HandleKind::kPort);
 }
 
-EventHandleData *Runtime::as_event(GenTL::EVENT_HANDLE handle) {
-  return checked_cast<EventHandleData>(handle, HandleKind::kEvent);
-}
-
 PortModel *port_model_from_handle(void *raw_handle) {
-  if (raw_handle == nullptr) {
+  if (raw_handle == nullptr ||
+      reinterpret_cast<std::uintptr_t>(raw_handle) % alignof(BaseHandle) != 0) {
     return nullptr;
   }
 

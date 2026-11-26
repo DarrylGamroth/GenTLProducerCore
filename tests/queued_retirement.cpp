@@ -333,7 +333,7 @@ int main() {
     faults.await([] { return faults.queued == 2; });
     assert(DSStopAcquisition(s.ds, ACQ_STOP_FLAGS_DEFAULT) == GC_ERR_SUCCESS);
     assert(GCUnregisterEvent(s.ds, EVENT_NEW_BUFFER) == GC_ERR_SUCCESS);
-    assert(EventKill(event) == GC_ERR_SUCCESS);
+    assert(EventKill(event) == GC_ERR_INVALID_HANDLE);
     s.finish();
   }
   for (auto failure : {Failure::queue, Failure::wait, Failure::fifo, Failure::stopped, Failure::finite}) {

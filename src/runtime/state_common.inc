@@ -183,3 +183,5 @@ void Runtime::release_device_open(std::string_view device_id,
     device_opens_.erase(it);
   }
 }
+
+#include "gentl_producer_core/detail/event_state.inc"

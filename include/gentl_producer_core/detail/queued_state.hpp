@@ -12,7 +12,6 @@
 #include <string_view>
 #include <thread>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -124,7 +123,9 @@ struct DsHandleData final : BaseHandle {
   std::deque<struct BufferHandleData *> input_queue;
   std::deque<struct BufferHandleData *> sdk_queue;
   std::unique_ptr<PortModel> port_model;
-  std::mutex mutex;
+  // Event operations may take this mutex after stream retirement begins.
+  const std::shared_ptr<std::mutex> mutex_owner = std::make_shared<std::mutex>();
+  std::mutex &mutex = *mutex_owner;
   std::condition_variable work_available;
   std::shared_ptr<CompletionWakeup> completion_wakeup;
   std::thread worker;
@@ -184,6 +185,11 @@ struct BufferHandleData final : BaseHandle {
 
 struct EventHandleData final : BaseHandle {
   EventHandleData(BaseHandle *in_source, GenTL::EVENT_TYPE in_event_type);
+  struct Waiter {
+    Waiter *next;
+    bool aborted = false;
+  };
+  GenTL::EVENT_HANDLE handle = nullptr;
   BaseHandle *source = nullptr;
   GenTL::EVENT_TYPE event_type = GenTL::EVENT_ERROR;
   mutable std::mutex mutex;
@@ -192,6 +198,8 @@ struct EventHandleData final : BaseHandle {
   std::deque<std::string> feature_invalidate_queue;
   std::uint64_t fired_count = 0;
   bool registered = true;
+  std::uint64_t pending_kills = 0;
+  Waiter *waiters = nullptr;
   std::atomic<std::uint32_t> references{1};
 };
 
@@ -272,9 +280,6 @@ public:
                            GenTL::DEVICE_ACCESS_FLAGS access);
   GenTL::DEVICE_ACCESS_STATUS
   device_access_status(std::string_view device_id) const;
-  void register_event_handle(EventHandleData *event);
-  EventHandleData *acquire_event_handle(GenTL::EVENT_HANDLE handle);
-  EventHandleData *retire_event_handle(GenTL::EVENT_HANDLE handle);
 
   static TlHandleData *as_tl(GenTL::TL_HANDLE handle);
   static IfHandleData *as_if(GenTL::IF_HANDLE handle);
@@ -282,7 +287,9 @@ public:
   static DsHandleData *as_ds(GenTL::DS_HANDLE handle);
   static BufferHandleData *as_buffer(GenTL::BUFFER_HANDLE handle);
   static PortHandleData *as_port(GenTL::PORT_HANDLE handle);
-  static EventHandleData *as_event(GenTL::EVENT_HANDLE handle);
+  void register_event_handle(EventHandleData *event);
+  EventHandleData *acquire_event_handle(GenTL::EVENT_HANDLE handle);
+  void retire_event_handle(EventHandleData *event);
 
 private:
   Runtime();
@@ -290,7 +297,8 @@ private:
 
   template <typename T>
   static T *checked_cast(void *raw_handle, HandleKind expected_kind) {
-    if (raw_handle == nullptr) {
+    if (raw_handle == nullptr ||
+        reinterpret_cast<std::uintptr_t>(raw_handle) % alignof(BaseHandle) != 0) {
       return nullptr;
     }
     auto *base = static_cast<BaseHandle *>(raw_handle);
@@ -313,11 +321,16 @@ private:
   };
   std::unordered_map<std::string, DeviceOpenState> device_opens_;
   std::mutex event_registry_mutex_;
-  std::unordered_set<EventHandleData *> live_events_;
+  std::unordered_map<GenTL::EVENT_HANDLE, EventHandleData *> live_events_;
+  std::uintptr_t next_event_handle_ = 1;
 };
 
 bool retain_event(EventHandleData *event);
 void release_event(EventHandleData *event);
+// The event source mutex must be held until the registrations are retired.
+void retire_events_locked(std::vector<EventHandleData *> &events);
+// The stream and event mutexes must be held.
+void discard_event_buffers_locked(EventHandleData &event);
 
 using gentl_producer_core::copy_scalar;
 using gentl_producer_core::copy_string;

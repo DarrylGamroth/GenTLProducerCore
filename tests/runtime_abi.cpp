@@ -1,9 +1,11 @@
-#include "gentl_producer_core/producer.hpp"
+#include "gentl_producer_core/detail/runtime.hpp"
 
 #include <array>
 #include <cassert>
+#include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <future>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -610,14 +612,25 @@ void check_feature_events(PORT_HANDLE remote) {
   assert(EventGetData(event, payload.data(), &size, 0) == GC_ERR_TIMEOUT);
   assert(GCUnregisterEvent(nullptr, EVENT_FEATURE_INVALIDATE) ==
          GC_ERR_INVALID_HANDLE);
-  assert(GCUnregisterEvent(remote, EVENT_ERROR) == GC_ERR_NOT_AVAILABLE);
+  assert(GCUnregisterEvent(remote, EVENT_ERROR) == GC_ERR_NOT_IMPLEMENTED);
+  assert(write_int(remote, 0x100, 79) == GC_ERR_SUCCESS);
+  assert(EventKill(event) == GC_ERR_SUCCESS);
+  assert(EventKill(event) == GC_ERR_SUCCESS);
+  size = payload.size();
+  assert(EventGetData(event, payload.data(), &size, 0) == GC_ERR_ABORT);
+  assert(EventGetData(event, payload.data(), &size, 0) == GC_ERR_ABORT);
+  assert(EventGetData(event, payload.data(), &size, 0) == GC_ERR_SUCCESS);
   assert(GCUnregisterEvent(remote, EVENT_FEATURE_INVALIDATE) == GC_ERR_SUCCESS);
   assert(EventGetData(event, payload.data(), &size, GENTL_INFINITE) ==
-         GC_ERR_TIMEOUT);
-  assert(EventKill(event) == GC_ERR_SUCCESS);
-  assert(GCRegisterEvent(remote, EVENT_FEATURE_INVALIDATE, &event) ==
+         GC_ERR_INVALID_HANDLE);
+  assert(GCUnregisterEvent(remote, EVENT_FEATURE_INVALIDATE) ==
+         GC_ERR_NOT_INITIALIZED);
+  EVENT_HANDLE replacement{};
+  assert(GCRegisterEvent(remote, EVENT_FEATURE_INVALIDATE, &replacement) ==
          GC_ERR_SUCCESS);
-  assert(EventKill(event) == GC_ERR_SUCCESS);
+  assert(replacement != event);
+  assert(EventKill(event) == GC_ERR_INVALID_HANDLE);
+  assert(GCUnregisterEvent(remote, EVENT_FEATURE_INVALIDATE) == GC_ERR_SUCCESS);
 }
 
 void check_capabilities(DS_HANDLE stream, BUFFER_HANDLE buffer) {
@@ -712,6 +725,9 @@ void check_buffers_and_events(DS_HANDLE stream) {
          GC_ERR_INVALID_ID);
   assert(EventFlush(nullptr) == GC_ERR_INVALID_HANDLE);
   assert(EventKill(nullptr) == GC_ERR_INVALID_HANDLE);
+  assert(DSGetInfo(event, STREAM_INFO_IS_GRABBING, nullptr, nullptr, &size) ==
+         GC_ERR_INVALID_HANDLE);
+  assert(GCReadPort(event, 0, nullptr, &size) == GC_ERR_INVALID_HANDLE);
   assert(query_value<std::size_t>(INFO_DATATYPE_SIZET, EventGetInfo, event,
                                   EVENT_SIZE_MAX) ==
          sizeof(EVENT_NEW_BUFFER_DATA));
@@ -835,10 +851,59 @@ void check_buffers_and_events(DS_HANDLE stream) {
   assert(DSRevokeBuffer(stream, buffer, &base, &user) == GC_ERR_SUCCESS);
   assert(base == memory.data() && user == &private_data);
 
+  assert(DSAnnounceBuffer(stream, memory.data(), memory.size(), &private_data,
+                          &buffer) == GC_ERR_SUCCESS);
+  assert(DSQueueBuffer(stream, buffer) == GC_ERR_SUCCESS);
+  assert(DSFlushQueue(stream, ACQ_QUEUE_INPUT_TO_OUTPUT) == GC_ERR_SUCCESS);
+  assert(query_value<bool8_t>(INFO_DATATYPE_BOOL8, DSGetBufferInfo, stream,
+                              buffer, BUFFER_INFO_IS_QUEUED) != 0);
   assert(GCUnregisterEvent(nullptr, EVENT_NEW_BUFFER) == GC_ERR_INVALID_HANDLE);
   assert(GCUnregisterEvent(stream, EVENT_NEW_BUFFER) == GC_ERR_SUCCESS);
-  assert(EventGetData(event, &payload, &size, 0) == GC_ERR_TIMEOUT);
+  assert(EventGetData(event, &payload, &size, 0) == GC_ERR_INVALID_HANDLE);
+  assert(DSRevokeBuffer(stream, buffer, nullptr, nullptr) == GC_ERR_SUCCESS);
+}
+
+void await_event_waiters(EVENT_HANDLE handle, std::size_t count) {
+  using namespace std::chrono_literals;
+  auto *event = gentl_producer_core::runtime::Runtime::instance().acquire_event_handle(handle);
+  assert(event);
+  const auto deadline = std::chrono::steady_clock::now() + 2s;
+  for (;;) {
+    {
+      std::scoped_lock lock(event->mutex);
+      std::size_t waiting = 0;
+      for (auto *waiter = event->waiters; waiter; waiter = waiter->next)
+        ++waiting;
+      if (waiting == count)
+        break;
+    }
+    assert(std::chrono::steady_clock::now() < deadline);
+    std::this_thread::yield();
+  }
+  release_event(event);
+}
+
+void check_event_waits(DS_HANDLE stream) {
+  using namespace std::chrono_literals;
+  EVENT_HANDLE event{};
+  assert(GCRegisterEvent(stream, EVENT_NEW_BUFFER, &event) == GC_ERR_SUCCESS);
+  const auto wait = [event] {
+    EVENT_NEW_BUFFER_DATA data{};
+    std::size_t size = sizeof(data);
+    return EventGetData(event, &data, &size, GENTL_INFINITE);
+  };
+  auto first = std::async(std::launch::async, wait);
+  await_event_waiters(event, 1);
+  auto second = std::async(std::launch::async, wait);
+  await_event_waiters(event, 2);
   assert(EventKill(event) == GC_ERR_SUCCESS);
+  await_event_waiters(event, 1);
+  assert(first.wait_for(0ms) == std::future_status::timeout ||
+         second.wait_for(0ms) == std::future_status::timeout);
+  assert(GCUnregisterEvent(stream, EVENT_NEW_BUFFER) == GC_ERR_SUCCESS);
+  assert(first.wait_for(2s) == std::future_status::ready);
+  assert(second.wait_for(2s) == std::future_status::ready);
+  assert(first.get() == GC_ERR_ABORT && second.get() == GC_ERR_ABORT);
 }
 
 void check_open_close() {
@@ -927,6 +992,20 @@ void check_open_close() {
          GC_ERR_RESOURCE_IN_USE);
   check_stream_info(stream, device);
   check_buffers_and_events(stream);
+  check_event_waits(stream);
+
+  EVENT_HANDLE stream_event{}, feature_event{};
+  assert(GCRegisterEvent(stream, EVENT_NEW_BUFFER, &stream_event) ==
+         GC_ERR_SUCCESS);
+  assert(GCRegisterEvent(remote, EVENT_FEATURE_INVALIDATE, &feature_event) ==
+         GC_ERR_SUCCESS);
+  auto on_close = [stream_event] {
+    EVENT_NEW_BUFFER_DATA data{};
+    std::size_t bytes = sizeof(data);
+    return EventGetData(stream_event, &data, &bytes, GENTL_INFINITE);
+  };
+  auto wait_on_close = std::async(std::launch::async, on_close);
+  await_event_waiters(stream_event, 1);
 
   assert(DSClose(nullptr) == GC_ERR_INVALID_HANDLE);
   assert(DevClose(nullptr) == GC_ERR_INVALID_HANDLE);
@@ -947,6 +1026,10 @@ void check_open_close() {
   controls.fail_close = false;
   assert(TLClose(tl) == GC_ERR_SUCCESS);
 #endif
+  assert(wait_on_close.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
+  assert(wait_on_close.get() == GC_ERR_ABORT);
+  assert(EventKill(stream_event) == GC_ERR_INVALID_HANDLE);
+  assert(EventKill(feature_event) == GC_ERR_INVALID_HANDLE);
   assert(GCCloseLib() == GC_ERR_SUCCESS);
 }
 
