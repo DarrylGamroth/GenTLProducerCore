@@ -46,8 +46,15 @@ ownership and stream configuration.
 
 ## API reference
 
-Run `doxygen Doxyfile` from the repository root and open `build/docs/html/index.html`. CI builds the reference and treats
-Doxygen warnings about the public headers as errors.
+With Doxygen installed, run these commands from the repository root.
+
+```sh
+mkdir -p build/docs
+doxygen Doxyfile
+```
+
+Open `build/docs/html/index.html` to view the reference. CI builds the reference
+and treats Doxygen warnings about the public headers as errors.
 
 Project code is [MIT licensed](https://github.com/DarrylGamroth/GenTLProducerCore/blob/main/LICENSE). The GenTL header is distributed
 separately by EMVA. See the [dependency notes](docs/EMVA_DEPENDENCIES.md).
