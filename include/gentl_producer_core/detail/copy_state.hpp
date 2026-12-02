@@ -119,7 +119,8 @@ struct DsHandleData final : BaseHandle {
   std::deque<struct BufferHandleData *> input_queue;
   std::unique_ptr<PortModel> port_model;
   // Event operations may take this mutex after stream retirement begins.
-  const std::shared_ptr<std::mutex> mutex_owner = std::make_shared<std::mutex>();
+  const std::shared_ptr<std::mutex> mutex_owner =
+      std::make_shared<std::mutex>();
   std::mutex &mutex = *mutex_owner;
   std::mutex stop_mutex;
   std::thread worker;
@@ -196,7 +197,8 @@ public:
   void set_last_error(GenTL::GC_ERROR code, std::string text);
   std::pair<GenTL::GC_ERROR, std::string> last_error() const;
   const BackendInfo &backend_info() const;
-  bool remote_write_requires_idle(std::uint64_t address, std::size_t size) const {
+  bool remote_write_requires_idle(std::uint64_t address,
+                                  std::size_t size) const {
     return backend_->remote_write_requires_idle(address, size);
   }
   bool remote_write_changes_stream_description(std::uint64_t address,
@@ -204,7 +206,7 @@ public:
     return backend_->remote_write_changes_stream_description(address, size);
   }
   std::vector<std::string> remote_invalidated_features(std::uint64_t address,
-                                                      std::size_t size) const {
+                                                       std::size_t size) const {
     return backend_->remote_invalidated_features(address, size);
   }
   std::vector<std::string> acquisition_invalidated_features() const {
@@ -217,7 +219,9 @@ public:
                               std::string *error_text);
   bool start_stream(const DeviceDescriptor &device, std::string *error_text);
   bool stop_stream(const DeviceDescriptor &device, std::string *error_text);
-  bool retry_failed_stop() const noexcept { return backend_->retry_failed_stop(); }
+  bool retry_failed_stop() const noexcept {
+    return backend_->retry_failed_stop();
+  }
   bool acquire_frame(const DeviceDescriptor &device, uint64_t timeout_ms,
                      void *buffer, std::size_t buffer_size,
                      AcquireFrameResult *result, std::string *error_text);
@@ -248,7 +252,8 @@ private:
   template <typename T>
   static T *checked_cast(void *raw_handle, HandleKind expected_kind) {
     if (raw_handle == nullptr ||
-        reinterpret_cast<std::uintptr_t>(raw_handle) % alignof(BaseHandle) != 0) {
+        reinterpret_cast<std::uintptr_t>(raw_handle) % alignof(BaseHandle) !=
+            0) {
       return nullptr;
     }
     auto *base = static_cast<BaseHandle *>(raw_handle);

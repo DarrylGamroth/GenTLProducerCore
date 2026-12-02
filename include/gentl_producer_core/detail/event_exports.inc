@@ -13,9 +13,8 @@ auto acquire_event(EVENT_HANDLE handle) {
       Runtime::instance().acquire_event_handle(handle), release_event);
 }
 
-GC_ERROR register_event(EventRuntime::BaseHandle *source,
-                        EVENT_TYPE type, EVENT_HANDLE *handle,
-                        std::mutex &mutex,
+GC_ERROR register_event(EventRuntime::BaseHandle *source, EVENT_TYPE type,
+                        EVENT_HANDLE *handle, std::mutex &mutex,
                         std::vector<EventHandleData *> &events) {
   std::scoped_lock lock(mutex);
   if (!events.empty())
@@ -36,11 +35,9 @@ GC_ERROR register_event(EventRuntime::BaseHandle *source,
   }
 }
 
-EventRuntime::PortHandleData *
-feature_event_port(EVENTSRC_HANDLE source) {
+EventRuntime::PortHandleData *feature_event_port(EVENTSRC_HANDLE source) {
   auto *port = Runtime::as_port(source);
-  if (port &&
-      port->port_kind != EventRuntime::PortKind::kRemoteDevice)
+  if (port && port->port_kind != EventRuntime::PortKind::kRemoteDevice)
     return nullptr;
   return port;
 }
@@ -161,8 +158,7 @@ GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE EventGetData(EVENT_HANDLE hEvent,
 
       // Wait without the stream lock, then transfer queue ownership under the
       // same stream -> event order used by publication and DSFlushQueue.
-      auto *stream = static_cast<EventRuntime::DsHandleData *>(
-          event->source);
+      auto *stream = static_cast<EventRuntime::DsHandleData *>(event->source);
       const auto stream_mutex = stream->mutex_owner;
       lock.unlock();
       std::scoped_lock stream_lock(*stream_mutex);
@@ -176,8 +172,8 @@ GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE EventGetData(EVENT_HANDLE hEvent,
                   // deadline.
       const auto payload = event->new_buffer_queue.front();
       event->new_buffer_queue.pop_front();
-      if (auto *delivered = EventRuntime::Runtime::as_buffer(
-              payload.BufferHandle);
+      if (auto *delivered =
+              EventRuntime::Runtime::as_buffer(payload.BufferHandle);
           delivered != nullptr) {
         delivered->awaiting_delivery = false;
       }
@@ -226,24 +222,23 @@ EventGetDataInfo(EVENT_HANDLE hEvent, const void *pInBuffer, size_t iInSize,
     }
 
     const auto *payload = static_cast<const EVENT_NEW_BUFFER_DATA *>(pInBuffer);
-    auto *buffer =
-        EventRuntime::Runtime::as_buffer(payload->BufferHandle);
+    auto *buffer = EventRuntime::Runtime::as_buffer(payload->BufferHandle);
     if (buffer == nullptr) {
       return EventRuntime::invalid_handle();
     }
 
     switch (iInfoCmd) {
     case EVENT_DATA_ID:
-      return EventRuntime::info_string("NewBuffer", piType,
-                                                       pOutBuffer, piOutSize);
+      return EventRuntime::info_string("NewBuffer", piType, pOutBuffer,
+                                       piOutSize);
     case EVENT_DATA_VALUE:
-      return EventRuntime::info_scalar<void *>(
-          payload->pUserPointer, INFO_DATATYPE_PTR, piType, pOutBuffer,
-          piOutSize);
+      return EventRuntime::info_scalar<void *>(payload->pUserPointer,
+                                               INFO_DATATYPE_PTR, piType,
+                                               pOutBuffer, piOutSize);
     case EVENT_DATA_NUMID:
-      return EventRuntime::info_scalar<uint64_t>(
-          buffer->frame_id, INFO_DATATYPE_UINT64, piType, pOutBuffer,
-          piOutSize);
+      return EventRuntime::info_scalar<uint64_t>(buffer->frame_id,
+                                                 INFO_DATATYPE_UINT64, piType,
+                                                 pOutBuffer, piOutSize);
     default:
       return GC_ERR_INVALID_ID;
     }
@@ -256,11 +251,11 @@ EventGetDataInfo(EVENT_HANDLE hEvent, const void *pInBuffer, size_t iInSize,
     switch (iInfoCmd) {
     case EVENT_DATA_ID:
     case EVENT_DATA_VALUE:
-      return EventRuntime::info_string(feature_name, piType,
-                                                       pOutBuffer, piOutSize);
+      return EventRuntime::info_string(feature_name, piType, pOutBuffer,
+                                       piOutSize);
     case EVENT_DATA_NUMID:
-      return EventRuntime::info_scalar<uint64_t>(
-          0, INFO_DATATYPE_UINT64, piType, pOutBuffer, piOutSize);
+      return EventRuntime::info_scalar<uint64_t>(0, INFO_DATATYPE_UINT64,
+                                                 piType, pOutBuffer, piOutSize);
     default:
       return GC_ERR_INVALID_ID;
     }
@@ -293,15 +288,15 @@ GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE EventGetInfo(EVENT_HANDLE hEvent,
     return EventRuntime::info_scalar<int32_t>(
         event->event_type, INFO_DATATYPE_INT32, piType, pBuffer, piSize);
   case EVENT_NUM_IN_QUEUE:
-    return EventRuntime::info_scalar<size_t>(
-        queue_size, INFO_DATATYPE_SIZET, piType, pBuffer, piSize);
+    return EventRuntime::info_scalar<size_t>(queue_size, INFO_DATATYPE_SIZET,
+                                             piType, pBuffer, piSize);
   case EVENT_NUM_FIRED:
     return EventRuntime::info_scalar<uint64_t>(
         event->fired_count, INFO_DATATYPE_UINT64, piType, pBuffer, piSize);
   case EVENT_SIZE_MAX:
   case EVENT_INFO_DATA_SIZE_MAX:
-    return EventRuntime::info_scalar<size_t>(
-        size_max, INFO_DATATYPE_SIZET, piType, pBuffer, piSize);
+    return EventRuntime::info_scalar<size_t>(size_max, INFO_DATATYPE_SIZET,
+                                             piType, pBuffer, piSize);
   default:
     return GC_ERR_INVALID_ID;
   }
@@ -321,8 +316,7 @@ GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE EventFlush(EVENT_HANDLE hEvent) {
     event->feature_invalidate_queue.clear();
     return GC_ERR_SUCCESS;
   }
-  auto *stream =
-      static_cast<EventRuntime::DsHandleData *>(event->source);
+  auto *stream = static_cast<EventRuntime::DsHandleData *>(event->source);
   const auto stream_mutex = stream->mutex_owner;
   event_lock.unlock();
   std::scoped_lock stream_lock(*stream_mutex);

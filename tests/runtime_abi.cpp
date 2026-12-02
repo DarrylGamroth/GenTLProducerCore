@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <future>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -23,6 +24,7 @@ struct Controls {
   bool empty = false;
   bool no_xml = false;
   std::uint64_t exposure = 10;
+  std::optional<std::uint64_t> frame_id;
 } controls;
 
 class Backend final : public RuntimeBackend {
@@ -126,7 +128,8 @@ public:
     *result = {.status = AcquireFrameStatus::kSuccess,
                .buffer = buffer,
                .bytes_filled = 16,
-               .timestamp_ns = 250};
+               .timestamp_ns = 250,
+               .frame_id = controls.frame_id};
     return true;
   }
 #else
@@ -163,7 +166,8 @@ public:
     *result = {.status = AcquireFrameStatus::kSuccess,
                .buffer = buffer,
                .bytes_filled = 16,
-               .timestamp_ns = 250};
+               .timestamp_ns = 250,
+               .frame_id = controls.frame_id};
     return true;
   }
 
@@ -785,6 +789,7 @@ void check_buffers_and_events(DS_HANDLE stream) {
   assert(DSStartAcquisition(stream, ACQ_START_FLAGS_DEFAULT, 1) == GC_ERR_IO);
   expect_error(GC_ERR_IO, "mock start failure");
   controls.fail_start = false;
+  controls.frame_id = 0;
 
   assert(DSStartAcquisition(stream, ACQ_START_FLAGS_DEFAULT, 1) ==
          GC_ERR_SUCCESS);
@@ -802,6 +807,8 @@ void check_buffers_and_events(DS_HANDLE stream) {
   assert(query_value<std::uint64_t>(INFO_DATATYPE_UINT64, DSGetBufferInfo,
                                     stream, buffer,
                                     BUFFER_INFO_TIMESTAMP_NS) == 250);
+  assert(query_value<std::uint64_t>(INFO_DATATYPE_UINT64, DSGetBufferInfo,
+                                    stream, buffer, BUFFER_INFO_FRAMEID) == 0);
   assert(EventGetDataInfo(nullptr, &payload, size, EVENT_DATA_ID, nullptr,
                           nullptr, nullptr) == GC_ERR_INVALID_HANDLE);
   assert(EventGetDataInfo(event, nullptr, 0, EVENT_DATA_ID, nullptr, nullptr,
@@ -820,7 +827,18 @@ void check_buffers_and_events(DS_HANDLE stream) {
                              EVENT_DATA_VALUE) == &private_data);
   assert(query_value<std::uint64_t>(INFO_DATATYPE_UINT64, EventGetDataInfo,
                                     event, &payload, size,
-                                    EVENT_DATA_NUMID) == 1);
+                                    EVENT_DATA_NUMID) == 0);
+  assert(DSStopAcquisition(stream, ACQ_STOP_FLAGS_DEFAULT) == GC_ERR_SUCCESS);
+
+  controls.frame_id.reset();
+  assert(DSQueueBuffer(stream, buffer) == GC_ERR_SUCCESS);
+  assert(DSStartAcquisition(stream, ACQ_START_FLAGS_DEFAULT, 1) ==
+         GC_ERR_SUCCESS);
+  size = sizeof(payload);
+  assert(EventGetData(event, &payload, &size, 1000) == GC_ERR_SUCCESS);
+  assert(payload.BufferHandle == buffer);
+  assert(query_value<std::uint64_t>(INFO_DATATYPE_UINT64, DSGetBufferInfo,
+                                    stream, buffer, BUFFER_INFO_FRAMEID) == 2);
   assert(DSStopAcquisition(stream, ACQ_STOP_FLAGS_DEFAULT) == GC_ERR_SUCCESS);
 
   assert(DSFlushQueue(stream, ACQ_QUEUE_UNQUEUED_TO_INPUT) == GC_ERR_SUCCESS);
@@ -865,7 +883,9 @@ void check_buffers_and_events(DS_HANDLE stream) {
 
 void await_event_waiters(EVENT_HANDLE handle, std::size_t count) {
   using namespace std::chrono_literals;
-  auto *event = gentl_producer_core::runtime::Runtime::instance().acquire_event_handle(handle);
+  auto *event =
+      gentl_producer_core::runtime::Runtime::instance().acquire_event_handle(
+          handle);
   assert(event);
   const auto deadline = std::chrono::steady_clock::now() + 2s;
   for (;;) {
@@ -1026,7 +1046,8 @@ void check_open_close() {
   controls.fail_close = false;
   assert(TLClose(tl) == GC_ERR_SUCCESS);
 #endif
-  assert(wait_on_close.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
+  assert(wait_on_close.wait_for(std::chrono::seconds(2)) ==
+         std::future_status::ready);
   assert(wait_on_close.get() == GC_ERR_ABORT);
   assert(EventKill(stream_event) == GC_ERR_INVALID_HANDLE);
   assert(EventKill(feature_event) == GC_ERR_INVALID_HANDLE);

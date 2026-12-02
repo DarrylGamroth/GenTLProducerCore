@@ -124,7 +124,8 @@ struct DsHandleData final : BaseHandle {
   std::deque<struct BufferHandleData *> sdk_queue;
   std::unique_ptr<PortModel> port_model;
   // Event operations may take this mutex after stream retirement begins.
-  const std::shared_ptr<std::mutex> mutex_owner = std::make_shared<std::mutex>();
+  const std::shared_ptr<std::mutex> mutex_owner =
+      std::make_shared<std::mutex>();
   std::mutex &mutex = *mutex_owner;
   std::condition_variable work_available;
   std::shared_ptr<CompletionWakeup> completion_wakeup;
@@ -226,7 +227,8 @@ public:
                               StreamDescription *description,
                               std::string *error_text);
   bool start_stream(const DeviceDescriptor &device, std::string *error_text);
-  StopResult stop_stream(const DeviceDescriptor &device, std::string *error_text);
+  StopResult stop_stream(const DeviceDescriptor &device,
+                         std::string *error_text);
   bool cancel_wait_on_stop(const DeviceDescriptor &device) const {
     return backend_->cancel_wait_on_stop(device);
   }
@@ -237,7 +239,8 @@ public:
                                std::string *error) {
     return backend_->allocate_native_buffer(device, size, error);
   }
-  bool release_native_buffers(const DeviceDescriptor &device, std::string *error) {
+  bool release_native_buffers(const DeviceDescriptor &device,
+                              std::string *error) {
     return backend_->release_native_buffers(device, error);
   }
   BufferCompletionOrder completion_order(const DeviceDescriptor &device) const {
@@ -255,15 +258,16 @@ public:
   bool wait_frame(const DeviceDescriptor &device, std::uint64_t timeout_ms,
                   AcquireFrameResult *result, std::string *error_text);
 
-  bool remote_write_requires_idle(std::uint64_t address, std::size_t size) const {
+  bool remote_write_requires_idle(std::uint64_t address,
+                                  std::size_t size) const {
     return backend_->remote_write_requires_idle(address, size);
   }
   bool remote_write_changes_stream_description(std::uint64_t address,
                                                std::size_t size) const {
     return backend_->remote_write_changes_stream_description(address, size);
   }
-  std::vector<std::string> remote_invalidated_features(
-      std::uint64_t address, std::size_t size) const {
+  std::vector<std::string> remote_invalidated_features(std::uint64_t address,
+                                                       std::size_t size) const {
     return backend_->remote_invalidated_features(address, size);
   }
   std::vector<std::string> acquisition_invalidated_features() const {
@@ -298,7 +302,8 @@ private:
   template <typename T>
   static T *checked_cast(void *raw_handle, HandleKind expected_kind) {
     if (raw_handle == nullptr ||
-        reinterpret_cast<std::uintptr_t>(raw_handle) % alignof(BaseHandle) != 0) {
+        reinterpret_cast<std::uintptr_t>(raw_handle) % alignof(BaseHandle) !=
+            0) {
       return nullptr;
     }
     auto *base = static_cast<BaseHandle *>(raw_handle);

@@ -476,7 +476,6 @@ DSGetBufferSegmentInfo(DS_HANDLE, BUFFER_HANDLE, uint32_t iSegmentIndex,
       "buffer segment info is not implemented in the initial scaffold");
 }
 
-
 GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE GCGetInfo(TL_INFO_CMD iInfoCmd,
                                                 INFO_DATATYPE *piType,
                                                 void *pBuffer, size_t *piSize) {
@@ -606,8 +605,7 @@ GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE GCWritePort(PORT_HANDLE hPort,
     }
   }
 
-  const auto result =
-      port_model->write(iAddress, const_cast<void *>(pBuffer), piSize);
+  const auto result = port_model->write(iAddress, pBuffer, piSize);
   switch (result) {
   case GC_ERR_SUCCESS:
     if (port != nullptr &&

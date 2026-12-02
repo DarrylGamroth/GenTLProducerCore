@@ -257,7 +257,6 @@ void publish_acquisition_status_invalidation(
           .acquisition_invalidated_features());
 }
 
-
 bool stop_backend(DsHandleData *stream, std::string *error,
                   bool from_worker = false) {
   std::scoped_lock stop_lock(stream->stop_mutex);
@@ -336,7 +335,7 @@ void stream_worker_impl(gentl_producer_core::runtime::DsHandleData *stream) {
       snapshot_buffer_description_locked(stream, buffer);
       buffer->timestamp = frame_result.timestamp_ns;
       stream->frame_sequence += frame_result.frame_id_increment;
-      buffer->frame_id = stream->frame_sequence;
+      buffer->frame_id = frame_result.frame_id.value_or(stream->frame_sequence);
       ++stream->delivered_count;
       stream->underrun_count += frame_result.skipped_frames;
       events = retain_events_locked(stream->new_buffer_events);
@@ -607,7 +606,8 @@ GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE DevClose(DEV_HANDLE hDevice) {
   }
   {
     std::scoped_lock lock(device->remote_port->mutex);
-    gentl_producer_core::runtime::retire_events_locked(device->remote_port->feature_invalidate_events);
+    gentl_producer_core::runtime::retire_events_locked(
+        device->remote_port->feature_invalidate_events);
   }
   gentl_producer_core::runtime::Runtime::instance().release_device_open(
       device->device.id, device->access);
@@ -937,7 +937,8 @@ DSStopAcquisition(DS_HANDLE hDataStream, ACQ_STOP_FLAGS iStopFlags) {
     stream->worker_running = false;
     stream->is_acquiring = false;
     stream->start_rollback_pending = !stopped && stream->start_rollback_pending;
-    stop_pending = !stopped &&
+    stop_pending =
+        !stopped &&
         (stream->start_rollback_pending ||
          gentl_producer_core::runtime::Runtime::instance().retry_failed_stop());
     stream->acquisition_session_active = stop_pending;
@@ -1064,7 +1065,8 @@ GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE DSClose(DS_HANDLE hDataStream) {
   }
   {
     std::scoped_lock lock(stream->mutex);
-    gentl_producer_core::runtime::retire_events_locked(stream->new_buffer_events);
+    gentl_producer_core::runtime::retire_events_locked(
+        stream->new_buffer_events);
   }
   {
     std::scoped_lock lock(device->mutex);

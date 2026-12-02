@@ -55,29 +55,7 @@ Runtime &Runtime::instance() {
 
 Runtime::Runtime() : backend_(producer_definition().make_backend()) {}
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 const BackendInfo &Runtime::backend_info() const { return backend_->info(); }
-
-
-
-
-
-
-
-
 
 bool Runtime::acquire_frame(const DeviceDescriptor &device, uint64_t timeout_ms,
                             void *buffer, std::size_t buffer_size,
@@ -102,16 +80,6 @@ GenTL::GC_ERROR Runtime::refresh_cameras_locked(bool8_t *changed) {
   camera_list_valid_ = true;
   return GenTL::GC_ERR_SUCCESS;
 }
-
-
-
-
-
-
-
-
-
-
 
 bool retain_event(EventHandleData *event) {
   if (event == nullptr)

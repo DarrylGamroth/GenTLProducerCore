@@ -54,23 +54,7 @@ Runtime &Runtime::instance() {
 
 Runtime::Runtime() : backend_(producer_definition().make_backend()) {}
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 const BackendInfo &Runtime::backend_info() const { return backend_->info(); }
-
-
 
 bool Runtime::open_device(DeviceDescriptor *device, std::string *error_text) {
   return backend_->open_device(device, error_text);
@@ -80,12 +64,6 @@ bool Runtime::close_device(const DeviceDescriptor &device,
                            std::string *error_text) {
   return backend_->close_device(device, error_text);
 }
-
-
-
-
-
-
 
 bool Runtime::queue_buffer(const DeviceDescriptor &device, void *buffer,
                            std::size_t allocation_size,
@@ -121,16 +99,6 @@ GenTL::GC_ERROR Runtime::refresh_cameras_locked(bool8_t *changed) {
   camera_list_valid_ = true;
   return GenTL::GC_ERR_SUCCESS;
 }
-
-
-
-
-
-
-
-
-
-
 
 GenTL::DEVICE_ACCESS_STATUS
 Runtime::device_access_status(std::string_view device_id) const {
@@ -234,7 +202,7 @@ BufferHandleData::BufferHandleData(DsHandleData *in_parent, void *in_base,
 }
 
 StopResult Runtime::stop_stream(const DeviceDescriptor &device,
-                          std::string *error_text) {
+                                std::string *error_text) {
   return backend_->stop_stream(device, error_text);
 }
 

@@ -24,7 +24,8 @@ public:
     return true;
   }
   bool acquire_frame(const DeviceDescriptor &, std::uint64_t, void *,
-                     std::size_t, AcquireFrameResult *, std::string *) override {
+                     std::size_t, AcquireFrameResult *,
+                     std::string *) override {
     return false;
   }
   bool remote_write_requires_idle(std::uint64_t, std::size_t) const override {
@@ -39,8 +40,8 @@ public:
   }
 
 private:
-  BackendInfo info_{"system", "Test", "Mock", "Test system", "interface",
-                    "Test interface", "Custom"};
+  BackendInfo info_{"system",    "Test",           "Mock",  "Test system",
+                    "interface", "Test interface", "Custom"};
 };
 
 std::unique_ptr<CopyBackend> make_backend() {
