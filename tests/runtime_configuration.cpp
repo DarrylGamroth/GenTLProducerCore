@@ -502,7 +502,8 @@ int main() {
   configuration.fail_stop = true;
   assert(DSQueueBuffer(stream, buffer) == GC_ERR_SUCCESS);
   const auto stop_attempts = configuration.stop_attempts;
-  assert(DSStartAcquisition(stream, ACQ_START_FLAGS_DEFAULT, 1) == GC_ERR_SUCCESS);
+  assert(DSStartAcquisition(stream, ACQ_START_FLAGS_DEFAULT, 1) ==
+         GC_ERR_SUCCESS);
   deliver(event, buffer, 16);
   {
     std::unique_lock lock(configuration.mutex);
@@ -526,12 +527,13 @@ int main() {
   std::size_t minimum = 0;
   std::size_t minimum_size = sizeof(minimum);
   INFO_DATATYPE minimum_type = INFO_DATATYPE_UNKNOWN;
-  assert(DSGetInfo(stream, STREAM_INFO_BUF_ANNOUNCE_MIN, &minimum_type, &minimum,
-                   &minimum_size) == GC_ERR_SUCCESS);
+  assert(DSGetInfo(stream, STREAM_INFO_BUF_ANNOUNCE_MIN, &minimum_type,
+                   &minimum, &minimum_size) == GC_ERR_SUCCESS);
   assert(minimum == 3);
   std::uint64_t xml_minimum = 0;
   minimum_size = sizeof(xml_minimum);
-  assert(GCReadPort(stream, 0x0098, &xml_minimum, &minimum_size) == GC_ERR_SUCCESS);
+  assert(GCReadPort(stream, 0x0098, &xml_minimum, &minimum_size) ==
+         GC_ERR_SUCCESS);
   assert(xml_minimum == minimum);
   configuration.native_buffers = 0;
 #endif

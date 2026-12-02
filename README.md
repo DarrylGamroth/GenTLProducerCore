@@ -3,43 +3,58 @@
 [![CI](https://github.com/DarrylGamroth/GenTLProducerCore/actions/workflows/ci.yml/badge.svg)](https://github.com/DarrylGamroth/GenTLProducerCore/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/DarrylGamroth/GenTLProducerCore/graph/badge.svg)](https://codecov.io/gh/DarrylGamroth/GenTLProducerCore)
 
-GenTLProducerCore is a C++20 static library for Linux GenTL producers. It
-provides register, XML, and metadata helpers and two GenTL runtimes. Producers
-supply their own backend for discovery, camera control, and acquisition.
+GenTLProducerCore is a C++20 library for implementing Linux GenTL producers.
+It provides register and XML port models, buffer metadata and error helpers,
+and two static runtimes that supply the GenTL entry points for a producer CTI.
+The producer supplies device discovery, camera control and frame acquisition.
 
 ## Build and test
 
+Use CMake 3.20 or later and a C++20 compiler on Linux.
+
 ```sh
-cmake -S . -B build
+cmake -S . -B build -DBUILD_TESTING=ON
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 cmake --install build --prefix "$PWD/install"
 ```
 
-CMake downloads the standalone EMVA GenTL 1.6 headers and verifies their
-SHA-256 hash. For an offline build, set `GenTLHeaders_ROOT` to the header
-directory and `GenTLProducerCore_FETCH_GENTL_HEADERS=OFF`. The tests use mock
-backends and require no vendor SDK or camera. CI instruments the library with
-`GENTL_CORE_COVERAGE=ON` in an out-of-tree GCC build, requires above 90%
-production line coverage, and reports line and branch coverage through Codecov.
+CMake fetches the official EMVA GenTL 1.6 header by default and verifies the
+archive and extracted header. For an offline build, pass
+`-DGenTLHeaders_ROOT=/path/to/headers -DGenTLProducerCore_FETCH_GENTL_HEADERS=OFF`.
+The tests use mock backends and require no vendor SDK or camera.
+See the [Debian packaging guide](https://github.com/DarrylGamroth/GenTLProducerCore/blob/main/packaging/debian/README.md) to build a development package.
 
 ## Use in a producer
+
+Pass the installation prefix in `CMAKE_PREFIX_PATH` when configuring the producer.
 
 ```cmake
 find_package(GenTLProducerCore CONFIG REQUIRED)
 target_link_libraries(my_producer PRIVATE GenTLProducerCore::queued_runtime)
 ```
 
-| Target | What it provides |
+| CMake target suffix | Use |
 | --- | --- |
-| `gentl_producer_core` | Register and port I/O, XML URLs, buffer metadata, and error helpers |
-| `copy_runtime` | GenTL entry points for a `CopyBackend` that supplies a frame to copy |
-| `queued_runtime` | GenTL entry points for a `QueuedBackend` that completes submitted buffers |
+| `gentl_producer_core` | Use the register, XML, metadata and error helpers directly. |
+| `copy_runtime` | Build a CTI with a `CopyBackend` that fills a runtime-selected destination. |
+| `queued_runtime` | Build a CTI with a `QueuedBackend` that accepts and completes submitted buffers. |
 
 Link one runtime per CTI and provide its `ProducerDefinition`. See the
-[runtime documentation](docs/RUNTIME_EXTRACTION.md) for backend ownership and
-lifecycle contracts and the [Debian packaging guide](packaging/debian/README.md)
-for development packages.
+[producer integration guide](docs/PRODUCER_GUIDE.md) for assembly, buffer
+ownership and stream configuration.
 
-Project code is [MIT licensed](LICENSE). EMVA supplies `GenTL.h` under its own
-terms. See [dependency and redistribution notes](docs/EMVA_DEPENDENCIES.md).
+## API reference
+
+With Doxygen installed, run these commands from the repository root.
+
+```sh
+mkdir -p build/docs
+doxygen Doxyfile
+```
+
+Open `build/docs/html/index.html` to view the reference. CI builds the reference
+and treats Doxygen warnings about the public headers as errors.
+
+Project code is [MIT licensed](https://github.com/DarrylGamroth/GenTLProducerCore/blob/main/LICENSE). The GenTL header is distributed
+separately by EMVA. See the [dependency notes](docs/EMVA_DEPENDENCIES.md).

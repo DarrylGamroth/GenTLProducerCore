@@ -60,11 +60,12 @@ bool contains(const PortModel::RegisterRegion &region, std::uint64_t address,
   const std::uint64_t offset = address - region.address;
   const std::uint64_t length = region_size(region);
   if ((!region.access && length > region.data.size()) ||
-      (length != 0U && length - 1U >
-          std::numeric_limits<std::uint64_t>::max() - region.address)) {
+      (length != 0U && length - 1U > std::numeric_limits<std::uint64_t>::max() -
+                                         region.address)) {
     return false;
   }
-  return offset <= length && static_cast<std::uint64_t>(size) <= length - offset;
+  return offset <= length &&
+         static_cast<std::uint64_t>(size) <= length - offset;
 }
 
 } // namespace
@@ -133,7 +134,8 @@ PortModel::RegisterRegion string_register(std::uint64_t address,
         }
         std::vector<std::byte> encoded(length);
         const std::string value = getter();
-        const std::size_t count = length == 0U ? 0U : std::min(value.size(), length - 1U);
+        const std::size_t count =
+            length == 0U ? 0U : std::min(value.size(), length - 1U);
         if (count != 0U) {
           std::memcpy(encoded.data(), value.data(), count);
         }
@@ -149,25 +151,31 @@ PortModel::PortModel(PortDescriptor descriptor, std::vector<PortUrlInfo> urls,
     : descriptor_(std::move(descriptor)), urls_(std::move(urls)),
       registers_(std::move(registers)) {}
 
-const PortDescriptor &PortModel::descriptor() const noexcept { return descriptor_; }
+const PortDescriptor &PortModel::descriptor() const noexcept {
+  return descriptor_;
+}
 
-const std::vector<PortUrlInfo> &PortModel::urls() const noexcept { return urls_; }
+const std::vector<PortUrlInfo> &PortModel::urls() const noexcept {
+  return urls_;
+}
 
-const PortModel::RegisterRegion *PortModel::find_region(std::uint64_t address,
-                                                         std::size_t size) const {
-  const auto found = std::find_if(registers_.begin(), registers_.end(),
-                                  [address, size](const RegisterRegion &region) {
-                                    return contains(region, address, size);
-                                  });
+const PortModel::RegisterRegion *
+PortModel::find_region(std::uint64_t address, std::size_t size) const {
+  const auto found =
+      std::find_if(registers_.begin(), registers_.end(),
+                   [address, size](const RegisterRegion &region) {
+                     return contains(region, address, size);
+                   });
   return found == registers_.end() ? nullptr : &*found;
 }
 
 PortModel::RegisterRegion *PortModel::find_region(std::uint64_t address,
-                                                   std::size_t size) {
-  const auto found = std::find_if(registers_.begin(), registers_.end(),
-                                  [address, size](const RegisterRegion &region) {
-                                    return contains(region, address, size);
-                                  });
+                                                  std::size_t size) {
+  const auto found =
+      std::find_if(registers_.begin(), registers_.end(),
+                   [address, size](const RegisterRegion &region) {
+                     return contains(region, address, size);
+                   });
   return found == registers_.end() ? nullptr : &*found;
 }
 
@@ -224,7 +232,8 @@ GenTL::GC_ERROR PortModel::write(std::uint64_t address, const void *buffer,
   const std::uint64_t offset = address - region->address;
   if (region->access) {
     const auto result = region->access(
-        offset, {static_cast<std::byte *>(const_cast<void *>(buffer)), requested},
+        offset,
+        {static_cast<std::byte *>(const_cast<void *>(buffer)), requested},
         true);
     if (result != GenTL::GC_ERR_SUCCESS) {
       return result;
@@ -236,37 +245,38 @@ GenTL::GC_ERROR PortModel::write(std::uint64_t address, const void *buffer,
   return GenTL::GC_ERR_SUCCESS;
 }
 
-std::unique_ptr<PortModel> make_embedded_xml_port(
-    PortDescriptor descriptor, std::string_view filename, std::string_view xml,
-    std::vector<PortModel::RegisterRegion> registers, std::uint64_t xml_address) {
+std::unique_ptr<PortModel>
+make_embedded_xml_port(PortDescriptor descriptor, std::string_view filename,
+                       std::string_view xml,
+                       std::vector<PortModel::RegisterRegion> registers,
+                       std::uint64_t xml_address) {
   std::ostringstream url;
-  url << "local:" << filename << ';' << std::hex << xml_address << ';' << xml.size()
-      << "?SchemaVersion=1.1.0";
+  url << "local:" << filename << ';' << std::hex << xml_address << ';'
+      << xml.size() << "?SchemaVersion=1.1.0";
 
   std::vector<std::byte> bytes(xml.size());
   if (!xml.empty()) {
     std::memcpy(bytes.data(), xml.data(), xml.size());
   }
-  registers.push_back(PortModel::RegisterRegion{
-      .address = xml_address,
-      .data = std::move(bytes),
-      .readable = true,
-      .writable = false,
-      .access = {}});
+  registers.push_back(PortModel::RegisterRegion{.address = xml_address,
+                                                .data = std::move(bytes),
+                                                .readable = true,
+                                                .writable = false,
+                                                .access = {}});
 
   return std::make_unique<PortModel>(
       std::move(descriptor),
-      std::vector<PortUrlInfo>{PortUrlInfo{
-          .url = url.str(),
-          .filename = std::string(filename),
-          .schema_major = 1,
-          .schema_minor = 1,
-          .file_major = 0,
-          .file_minor = 1,
-          .file_subminor = 0,
-          .file_register_address = xml_address,
-          .file_size = static_cast<std::uint64_t>(xml.size()),
-          .scheme = GenTL::URL_SCHEME_LOCAL}},
+      std::vector<PortUrlInfo>{
+          PortUrlInfo{.url = url.str(),
+                      .filename = std::string(filename),
+                      .schema_major = 1,
+                      .schema_minor = 1,
+                      .file_major = 0,
+                      .file_minor = 1,
+                      .file_subminor = 0,
+                      .file_register_address = xml_address,
+                      .file_size = static_cast<std::uint64_t>(xml.size()),
+                      .scheme = GenTL::URL_SCHEME_LOCAL}},
       std::move(registers));
 }
 
@@ -301,7 +311,8 @@ std::filesystem::path cti_runtime_directory() {
   return cti_runtime_path().parent_path();
 }
 
-std::vector<PortUrlInfo> make_file_urls(std::initializer_list<XmlFileInfo> files) {
+std::vector<PortUrlInfo>
+make_file_urls(std::initializer_list<XmlFileInfo> files) {
   std::vector<PortUrlInfo> urls;
   urls.reserve(files.size());
   const std::filesystem::path base_dir = cti_runtime_directory();
@@ -309,9 +320,10 @@ std::vector<PortUrlInfo> make_file_urls(std::initializer_list<XmlFileInfo> files
     const std::filesystem::path absolute_path = base_dir / file.relative_path;
     std::error_code error;
     const bool exists = std::filesystem::exists(absolute_path, error);
-    const std::uint64_t file_size = exists && !error
-        ? static_cast<std::uint64_t>(std::filesystem::file_size(absolute_path, error))
-        : 0U;
+    const std::uint64_t file_size =
+        exists && !error ? static_cast<std::uint64_t>(
+                               std::filesystem::file_size(absolute_path, error))
+                         : 0U;
     urls.push_back(PortUrlInfo{.url = make_file_url(absolute_path, file),
                                .filename = absolute_path.filename().string(),
                                .schema_major = file.schema_major,

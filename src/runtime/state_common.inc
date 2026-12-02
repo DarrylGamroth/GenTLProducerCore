@@ -26,7 +26,8 @@ GenTL::GC_ERROR Runtime::close() {
     return GenTL::GC_ERR_NOT_INITIALIZED;
   }
   if (system_open_) {
-    set_last_error(GenTL::GC_ERR_RESOURCE_IN_USE, "system module is still open");
+    set_last_error(GenTL::GC_ERR_RESOURCE_IN_USE,
+                   "system module is still open");
     return GenTL::GC_ERR_RESOURCE_IN_USE;
   }
   initialized_ = false;
@@ -183,3 +184,5 @@ void Runtime::release_device_open(std::string_view device_id,
     device_opens_.erase(it);
   }
 }
+
+#include "gentl_producer_core/detail/event_state.inc"

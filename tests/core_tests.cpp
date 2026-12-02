@@ -20,9 +20,11 @@ namespace {
 
 int failures = 0;
 
-void expect(bool condition, const char *expression, const char *file, int line) {
+void expect(bool condition, const char *expression, const char *file,
+            int line) {
   if (!condition) {
-    std::cerr << file << ':' << line << ": expectation failed: " << expression << '\n';
+    std::cerr << file << ':' << line << ": expectation failed: " << expression
+              << '\n';
     ++failures;
   }
 }
@@ -39,13 +41,14 @@ void test_port_reads_and_writes() {
         writable_value = value;
         return GenTL::GC_ERR_SUCCESS;
       }));
-  registers.push_back(string_register(0x20U, 8U, [] { return std::string("camera"); }));
-  registers.push_back(PortModel::RegisterRegion{
-      .address = 0x30U,
-      .data = {std::byte{0x01}, std::byte{0x02}},
-      .readable = true,
-      .writable = true,
-      .access = {}});
+  registers.push_back(
+      string_register(0x20U, 8U, [] { return std::string("camera"); }));
+  registers.push_back(
+      PortModel::RegisterRegion{.address = 0x30U,
+                                .data = {std::byte{0x01}, std::byte{0x02}},
+                                .readable = true,
+                                .writable = true,
+                                .access = {}});
   PortModel port({}, {}, std::move(registers));
 
   std::uint64_t integer = 0;
@@ -81,10 +84,10 @@ void test_port_reads_and_writes() {
 void test_embedded_xml() {
   using namespace gentl_producer_core;
   const std::string xml = "<RegisterDescription/>";
-  auto port = make_embedded_xml_port(
-      make_descriptor("id", "vendor", "model", "Custom", "module", "port",
-                      "1.2.3"),
-      "port.xml", xml);
+  auto port =
+      make_embedded_xml_port(make_descriptor("id", "vendor", "model", "Custom",
+                                             "module", "port", "1.2.3"),
+                             "port.xml", xml);
   EXPECT(port->urls().size() == 1U);
   const PortUrlInfo &url = port->urls().front();
   EXPECT(url.scheme == GenTL::URL_SCHEME_LOCAL);
@@ -107,15 +110,15 @@ void test_info_sizing_and_copying() {
   using namespace gentl_producer_core;
   std::size_t size = 0;
   EXPECT(copy_string("abc", GenTL::INFO_DATATYPE_STRING,
-                     GenTL::INFO_DATATYPE_STRING, nullptr, &size) ==
-         GenTL::GC_ERR_SUCCESS);
+                     GenTL::INFO_DATATYPE_STRING, nullptr,
+                     &size) == GenTL::GC_ERR_SUCCESS);
   EXPECT(size == 4U);
 
   std::array<char, 3> too_small{};
   size = too_small.size();
   EXPECT(copy_string("abc", GenTL::INFO_DATATYPE_STRING,
-                     GenTL::INFO_DATATYPE_STRING, too_small.data(), &size) ==
-         GenTL::GC_ERR_BUFFER_TOO_SMALL);
+                     GenTL::INFO_DATATYPE_STRING, too_small.data(),
+                     &size) == GenTL::GC_ERR_BUFFER_TOO_SMALL);
   EXPECT(size == 4U);
 
   std::array<char, 4> string_buffer{};
@@ -128,34 +131,36 @@ void test_info_sizing_and_copying() {
 
   const std::uint32_t expected = 42U;
   size = 0;
-  EXPECT(info_scalar(expected, GenTL::INFO_DATATYPE_UINT32, &type, nullptr, &size) ==
-         GenTL::GC_ERR_SUCCESS);
+  EXPECT(info_scalar(expected, GenTL::INFO_DATATYPE_UINT32, &type, nullptr,
+                     &size) == GenTL::GC_ERR_SUCCESS);
   EXPECT(type == GenTL::INFO_DATATYPE_UINT32);
   EXPECT(size == sizeof(expected));
 
   std::array<std::byte, sizeof(expected)> scalar_buffer{};
   size = scalar_buffer.size();
   EXPECT(copy_scalar(expected, GenTL::INFO_DATATYPE_UINT32,
-                     GenTL::INFO_DATATYPE_UINT32, scalar_buffer.data(), &size) ==
-         GenTL::GC_ERR_SUCCESS);
+                     GenTL::INFO_DATATYPE_UINT32, scalar_buffer.data(),
+                     &size) == GenTL::GC_ERR_SUCCESS);
   std::uint32_t actual = 0;
   std::memcpy(&actual, scalar_buffer.data(), sizeof(actual));
   EXPECT(actual == expected);
   EXPECT(copy_scalar(expected, GenTL::INFO_DATATYPE_INT32,
-                     GenTL::INFO_DATATYPE_UINT32, scalar_buffer.data(), &size) ==
-         GenTL::GC_ERR_INVALID_PARAMETER);
+                     GenTL::INFO_DATATYPE_UINT32, scalar_buffer.data(),
+                     &size) == GenTL::GC_ERR_INVALID_PARAMETER);
 }
 
 void test_integer_partial_writes() {
   using namespace gentl_producer_core;
   std::uint64_t value = 0x1122334455667788ULL;
   int setter_calls = 0;
-  PortModel port({}, {}, {integer_register(0x100, [&] { return value; },
-      [&](std::uint64_t next) {
-        ++setter_calls;
-        value = next;
-        return GenTL::GC_ERR_SUCCESS;
-      })});
+  PortModel port({}, {},
+                 {integer_register(
+                     0x100, [&] { return value; },
+                     [&](std::uint64_t next) {
+                       ++setter_calls;
+                       value = next;
+                       return GenTL::GC_ERR_SUCCESS;
+                     })});
   const std::array<std::byte, 2> replacement{std::byte{0xaa}, std::byte{0xbb}};
   std::array<std::byte, sizeof(value)> expected{};
   std::memcpy(expected.data(), &value, sizeof(value));
@@ -166,8 +171,11 @@ void test_integer_partial_writes() {
   EXPECT(std::memcmp(&value, expected.data(), sizeof(value)) == 0);
   EXPECT(setter_calls == 1);
 
-  PortModel write_only({}, {}, {integer_register(0x200, {},
-      [&](std::uint64_t next) { value = next; return GenTL::GC_ERR_SUCCESS; })});
+  PortModel write_only({}, {},
+                       {integer_register(0x200, {}, [&](std::uint64_t next) {
+                         value = next;
+                         return GenTL::GC_ERR_SUCCESS;
+                       })});
   size = sizeof(value);
   const std::uint64_t next = 42;
   EXPECT(write_only.write(0x200, &next, &size) == GenTL::GC_ERR_SUCCESS);
@@ -186,22 +194,27 @@ void test_concurrent_integer_partial_writes() {
   std::promise<void> reading;
   std::promise<void> release;
   auto released = release.get_future().share();
-  PortModel port({}, {}, {integer_register(0x100, [&] {
-      const auto snapshot = value.load();
-      if (first_read.exchange(false)) {
-        reading.set_value();
-        released.wait();
-      }
-      return snapshot;
-    }, [&](std::uint64_t next) {
-      value.store(next);
-      return GenTL::GC_ERR_SUCCESS;
-    })});
+  PortModel port({}, {},
+                 {integer_register(
+                     0x100,
+                     [&] {
+                       const auto snapshot = value.load();
+                       if (first_read.exchange(false)) {
+                         reading.set_value();
+                         released.wait();
+                       }
+                       return snapshot;
+                     },
+                     [&](std::uint64_t next) {
+                       value.store(next);
+                       return GenTL::GC_ERR_SUCCESS;
+                     })});
   auto write_byte = [&](std::uint64_t address, std::byte byte) {
     std::size_t size = 1;
     return port.write(address, &byte, &size);
   };
-  auto first = std::async(std::launch::async, write_byte, 0x100, std::byte{0xaa});
+  auto first =
+      std::async(std::launch::async, write_byte, 0x100, std::byte{0xaa});
   reading.get_future().wait();
   std::promise<void> second_started;
   auto second = std::async(std::launch::async, [&] {
@@ -224,13 +237,17 @@ void test_concurrent_integer_partial_writes() {
 
 void test_failed_access_counts() {
   using namespace gentl_producer_core;
-  PortModel port({}, {}, {
-      integer_register(0x100, [] { return 1U; }),
-      PortModel::RegisterRegion{.address = 0x200, .data = {}, .size = 8,
-          .readable = true, .writable = true,
-          .access = [](std::uint64_t, std::span<std::byte>, bool) {
-            return GenTL::GC_ERR_IO;
-          }}});
+  PortModel port({}, {},
+                 {integer_register(0x100, [] { return 1U; }),
+                  PortModel::RegisterRegion{
+                      .address = 0x200,
+                      .data = {},
+                      .size = 8,
+                      .readable = true,
+                      .writable = true,
+                      .access = [](std::uint64_t, std::span<std::byte>, bool) {
+                        return GenTL::GC_ERR_IO;
+                      }}});
   std::uint64_t value = 0;
   std::size_t size = sizeof(value);
   EXPECT(port.read(0x900, &value, &size) == GenTL::GC_ERR_INVALID_ADDRESS);
@@ -251,36 +268,46 @@ void test_failed_access_counts() {
 
 void test_invalid_backing_and_address_ranges() {
   using namespace gentl_producer_core;
-  PortModel port({}, {}, {
-      PortModel::RegisterRegion{.address = 0x100, .data = {std::byte{1}},
-          .size = 8, .readable = true, .writable = true, .access = {}},
-      integer_register(std::numeric_limits<std::uint64_t>::max() - 3,
-                       [] { return 1U; }),
-      PortModel::RegisterRegion{.address = std::numeric_limits<std::uint64_t>::max(),
-          .data = {std::byte{0x42}}, .readable = true,
-          .writable = true, .access = {}}});
+  PortModel port(
+      {}, {},
+      {PortModel::RegisterRegion{.address = 0x100,
+                                 .data = {std::byte{1}},
+                                 .size = 8,
+                                 .readable = true,
+                                 .writable = true,
+                                 .access = {}},
+       integer_register(std::numeric_limits<std::uint64_t>::max() - 3,
+                        [] { return 1U; }),
+       PortModel::RegisterRegion{.address =
+                                     std::numeric_limits<std::uint64_t>::max(),
+                                 .data = {std::byte{0x42}},
+                                 .readable = true,
+                                 .writable = true,
+                                 .access = {}}});
   std::array<std::byte, 8> bytes{};
   std::size_t size = bytes.size();
-  EXPECT(port.read(0x100, bytes.data(), &size) == GenTL::GC_ERR_INVALID_ADDRESS);
+  EXPECT(port.read(0x100, bytes.data(), &size) ==
+         GenTL::GC_ERR_INVALID_ADDRESS);
   EXPECT(size == 0U);
   size = bytes.size();
-  EXPECT(port.write(0x100, bytes.data(), &size) == GenTL::GC_ERR_INVALID_ADDRESS);
+  EXPECT(port.write(0x100, bytes.data(), &size) ==
+         GenTL::GC_ERR_INVALID_ADDRESS);
   EXPECT(size == 0U);
   size = bytes.size();
-  EXPECT(port.read(std::numeric_limits<std::uint64_t>::max() - 3,
-                   bytes.data(), &size) == GenTL::GC_ERR_INVALID_ADDRESS);
+  EXPECT(port.read(std::numeric_limits<std::uint64_t>::max() - 3, bytes.data(),
+                   &size) == GenTL::GC_ERR_INVALID_ADDRESS);
   EXPECT(size == 0U);
   size = 1;
-  EXPECT(port.read(std::numeric_limits<std::uint64_t>::max(),
-                   bytes.data(), &size) == GenTL::GC_ERR_SUCCESS);
+  EXPECT(port.read(std::numeric_limits<std::uint64_t>::max(), bytes.data(),
+                   &size) == GenTL::GC_ERR_SUCCESS);
   EXPECT(size == 1U && bytes[0] == std::byte{0x42});
 }
 
 void test_file_urls() {
   using namespace gentl_producer_core;
-  const auto urls = make_file_urls({
-      {.relative_path = "path #?%.xml", .schema_major = 1, .schema_minor = 0},
-      {.relative_path = "plain.xml", .schema_major = 1, .schema_minor = 1}});
+  const auto urls = make_file_urls(
+      {{.relative_path = "path #?%.xml", .schema_major = 1, .schema_minor = 0},
+       {.relative_path = "plain.xml", .schema_major = 1, .schema_minor = 1}});
   EXPECT(urls.size() == 2U);
   EXPECT(urls[0].url.ends_with("/path%20%23%3F%25.xml?SchemaVersion=1.0.0"));
   EXPECT(urls[0].filename == "path #?%.xml");
@@ -328,7 +355,8 @@ void test_runtime_path_after_directory_change() {
   EXPECT(path != nullptr);
   if (path != nullptr) {
     const auto changed = original == original.root_path()
-        ? std::filesystem::temp_directory_path() : original.root_path();
+                             ? std::filesystem::temp_directory_path()
+                             : original.root_path();
     std::filesystem::current_path(changed);
     EXPECT(std::filesystem::path(path()).lexically_normal() ==
            module.lexically_normal());

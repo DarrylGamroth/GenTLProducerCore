@@ -235,17 +235,6 @@ void release_events(
     gentl_producer_core::runtime::release_event(event);
 }
 
-using RetainedEvent =
-    std::unique_ptr<gentl_producer_core::runtime::EventHandleData,
-                    void (*)(gentl_producer_core::runtime::EventHandleData *)>;
-
-RetainedEvent acquire_event(GenTL::EVENT_HANDLE handle) {
-  return {
-      gentl_producer_core::runtime::Runtime::instance().acquire_event_handle(
-          handle),
-      gentl_producer_core::runtime::release_event};
-}
-
 void publish_new_buffer_event(
     gentl_producer_core::runtime::EventHandleData *event,
     gentl_producer_core::runtime::BufferHandleData *buffer) {
@@ -301,40 +290,11 @@ void publish_acquisition_status_invalidation(
           .acquisition_invalidated_features());
 }
 
-void unregister_event_from_source(
-    gentl_producer_core::runtime::EventHandleData *event) {
-  if (event->source == nullptr) {
-    return;
-  }
-
-  switch (event->source->kind) {
-  case gentl_producer_core::runtime::HandleKind::kDs: {
-    auto *stream = static_cast<gentl_producer_core::runtime::DsHandleData *>(
-        event->source);
-    std::scoped_lock lock(stream->mutex);
-    auto &events = stream->new_buffer_events;
-    events.erase(std::remove(events.begin(), events.end(), event),
-                 events.end());
-    break;
-  }
-  case gentl_producer_core::runtime::HandleKind::kPort: {
-    auto *port = static_cast<gentl_producer_core::runtime::PortHandleData *>(
-        event->source);
-    std::scoped_lock lock(port->mutex);
-    auto &events = port->feature_invalidate_events;
-    events.erase(std::remove(events.begin(), events.end(), event),
-                 events.end());
-    break;
-  }
-  default:
-    break;
-  }
-}
-
 // Caller holds retirement_mutex. A failed attempt remains visible until an
 // explicit host retry; the worker never retries a concurrent host stop.
-gentl_producer_core::StopResult retire_backend_locked(
-    gentl_producer_core::runtime::DsHandleData *stream, bool host_retry) {
+gentl_producer_core::StopResult
+retire_backend_locked(gentl_producer_core::runtime::DsHandleData *stream,
+                      bool host_retry) {
   {
     std::scoped_lock lock(stream->mutex);
     if ((stream->stop_result.buffers_released && stream->stop_result.success) ||
@@ -342,8 +302,9 @@ gentl_producer_core::StopResult retire_backend_locked(
       return stream->stop_result;
   }
   std::string error;
-  const auto result = gentl_producer_core::runtime::Runtime::instance().stop_stream(
-      stream->parent->device, &error);
+  const auto result =
+      gentl_producer_core::runtime::Runtime::instance().stop_stream(
+          stream->parent->device, &error);
   std::scoped_lock lock(stream->mutex);
   stream->stop_attempted = true;
   stream->stop_result = result;
@@ -373,8 +334,8 @@ bool submit_input_locked(DsHandleData *stream) {
     return true;
   std::string error;
   if (Runtime::instance().queue_buffer(stream->parent->device, buffer->base,
-                                       buffer->size, stream->current_payload_size,
-                                       &error))
+                                       buffer->size,
+                                       stream->current_payload_size, &error))
     return true;
   stream->worker_error = std::move(error);
   stream->sdk_queue.pop_back();
@@ -388,13 +349,13 @@ bool submit_input_locked(DsHandleData *stream) {
 
 void stream_worker_impl(gentl_producer_core::runtime::DsHandleData *stream) {
   const auto wakeup = stream->completion_wakeup;
-  const bool single_destination = Runtime::instance().cancel_wait_on_stop(
-      stream->parent->device);
+  const bool single_destination =
+      Runtime::instance().cancel_wait_on_stop(stream->parent->device);
   for (;;) {
     // Snapshot before both input admission and the completion poll. An event
     // between either readiness check and parking changes this value.
-    const auto observed = wakeup
-        ? wakeup->generation.load(std::memory_order_acquire) : 0;
+    const auto observed =
+        wakeup ? wakeup->generation.load(std::memory_order_acquire) : 0;
     bool stopping = false;
     for (;;) {
       {
@@ -403,9 +364,10 @@ void stream_worker_impl(gentl_producer_core::runtime::DsHandleData *stream) {
           stopping = true;
           break;
         }
-        const auto remaining = stream->acquisition_limit == GENTL_INFINITE
-            ? std::numeric_limits<std::uint64_t>::max()
-            : stream->acquisition_limit - stream->delivered_count;
+        const auto remaining =
+            stream->acquisition_limit == GENTL_INFINITE
+                ? std::numeric_limits<std::uint64_t>::max()
+                : stream->acquisition_limit - stream->delivered_count;
         // A native ring may need a return later in the GenTL input queue
         // before the next physical slot can be rearmed.
         if (stream->input_queue.empty() ||
@@ -415,9 +377,11 @@ void stream_worker_impl(gentl_producer_core::runtime::DsHandleData *stream) {
           break;
         stopping = !submit_input_locked(stream);
       }
-      if (stopping) break;
+      if (stopping)
+        break;
     }
-    if (stopping) break;
+    if (stopping)
+      break;
     {
       std::unique_lock lock(stream->mutex);
       if (stream->sdk_queue.empty() && !wakeup) {
@@ -436,21 +400,26 @@ void stream_worker_impl(gentl_producer_core::runtime::DsHandleData *stream) {
     }
     gentl_producer_core::AcquireFrameResult frame;
     std::string error;
-    const bool waited = gentl_producer_core::runtime::Runtime::instance().wait_frame(
-        stream->parent->device,
-        stream->completion_order == BufferCompletionOrder::kAny ? 0U : 1000U,
-        &frame, &error);
+    const bool waited =
+        gentl_producer_core::runtime::Runtime::instance().wait_frame(
+            stream->parent->device,
+            stream->completion_order == BufferCompletionOrder::kAny ? 0U
+                                                                    : 1000U,
+            &frame, &error);
     std::vector<gentl_producer_core::runtime::EventHandleData *> events;
     bool done = false;
     {
       std::unique_lock lock(stream->mutex);
-      if (stream->kill_requested) break;
+      if (stream->kill_requested)
+        break;
       if (!waited) {
         stream->worker_error = std::move(error);
         done = true;
-      } else if (frame.status == gentl_producer_core::AcquireFrameStatus::kStopped) {
+      } else if (frame.status ==
+                 gentl_producer_core::AcquireFrameStatus::kStopped) {
         done = true;
-      } else if (frame.status == gentl_producer_core::AcquireFrameStatus::kSuccess) {
+      } else if (frame.status ==
+                 gentl_producer_core::AcquireFrameStatus::kSuccess) {
         auto completed = stream->sdk_queue.begin();
         if (stream->completion_order == BufferCompletionOrder::kAny) {
           completed = std::find_if(
@@ -459,9 +428,10 @@ void stream_worker_impl(gentl_producer_core::runtime::DsHandleData *stream) {
         }
         if (completed == stream->sdk_queue.end() ||
             (*completed)->base != frame.buffer) {
-          stream->worker_error = stream->completion_order == BufferCompletionOrder::kFifo
-              ? "backend returned a buffer outside the GenTL FIFO"
-              : "backend returned a buffer that is not currently submitted";
+          stream->worker_error =
+              stream->completion_order == BufferCompletionOrder::kFifo
+                  ? "backend returned a buffer outside the GenTL FIFO"
+                  : "backend returned a buffer that is not currently submitted";
           done = true;
         } else {
           auto *buffer = *completed;
@@ -480,29 +450,34 @@ void stream_worker_impl(gentl_producer_core::runtime::DsHandleData *stream) {
           buffer->size_filled = frame.bytes_filled;
           buffer->timestamp = frame.timestamp_ns;
           stream->frame_sequence += frame.frame_id_increment;
-          buffer->frame_id = stream->frame_sequence;
+          buffer->frame_id = frame.frame_id.value_or(stream->frame_sequence);
           snapshot_buffer_description_locked(stream, buffer);
           ++stream->delivered_count;
           stream->underrun_count += frame.skipped_frames;
           events = retain_events_locked(stream->new_buffer_events);
-          for (auto *event : events) publish_new_buffer_event(event, buffer);
+          for (auto *event : events)
+            publish_new_buffer_event(event, buffer);
           done = stream->acquisition_limit != GENTL_INFINITE &&
                  stream->delivered_count >= stream->acquisition_limit;
         }
       } else if (stream->completion_order == BufferCompletionOrder::kAny) {
         if (wakeup) {
-          const bool idle = !stream->stop_requested && stream->input_queue.empty();
+          const bool idle =
+              !stream->stop_requested && stream->input_queue.empty();
           lock.unlock();
-          if (idle) wakeup->generation.wait(observed, std::memory_order_acquire);
+          if (idle)
+            wakeup->generation.wait(observed, std::memory_order_acquire);
         } else {
-          stream->work_available.wait_for(lock, std::chrono::microseconds(100), [&] {
-            return stream->stop_requested || !stream->input_queue.empty();
-          });
+          stream->work_available.wait_for(
+              lock, std::chrono::microseconds(100), [&] {
+                return stream->stop_requested || !stream->input_queue.empty();
+              });
         }
       }
     }
     release_events(events);
-    if (done) break;
+    if (done)
+      break;
   }
   {
     std::scoped_lock retirement_lock(stream->retirement_mutex);
@@ -515,8 +490,8 @@ void stream_worker_impl(gentl_producer_core::runtime::DsHandleData *stream) {
   }
   {
     std::scoped_lock lock(stream->parent->mutex, stream->mutex);
-    stream->parent->acquisition_active = !stream->stop_result.buffers_released ||
-                                         !stream->stop_result.success;
+    stream->parent->acquisition_active =
+        !stream->stop_result.buffers_released || !stream->stop_result.success;
   }
   publish_acquisition_status_invalidation(stream->parent);
 }
@@ -530,9 +505,6 @@ void publish_stream_buffer(EventHandleData *event, BufferHandleData *buffer) {
 void publish_port_feature_invalidations(
     PortHandleData *port, const std::vector<std::string> &features) {
   publish_feature_invalidations(port, features);
-}
-void detach_event_from_source(EventHandleData *event) {
-  unregister_event_from_source(event);
 }
 
 GenTL::GC_ERROR close_stream_handle_locked(DsHandleData *stream) {
@@ -549,34 +521,28 @@ GenTL::GC_ERROR close_stream_handle_locked(DsHandleData *stream) {
     }
     stopped = retire_backend_locked(stream, true);
   }
-  if (stream->worker.joinable()) stream->worker.join();
+  if (stream->worker.joinable())
+    stream->worker.join();
   if (stopped.buffers_released) {
     std::scoped_lock lock(stream->mutex);
     return_sdk_queue_to_input_locked(stream);
   }
   if (!stopped.success || !stopped.buffers_released) {
     return io_error(stream->stop_error.empty()
-        ? "backend did not release stream buffers" : stream->stop_error);
+                        ? "backend did not release stream buffers"
+                        : stream->stop_error);
   }
   clear_completion_callback(stream);
   std::string release_error;
-  if (!Runtime::instance().release_native_buffers(device->device, &release_error))
+  if (!Runtime::instance().release_native_buffers(device->device,
+                                                  &release_error))
     return io_error(release_error);
 
-  std::vector<EventHandleData *> events;
   {
     std::scoped_lock lock(stream->mutex);
-    events = retain_events_locked(stream->new_buffer_events);
-    stream->new_buffer_events.clear();
+    gentl_producer_core::runtime::retire_events_locked(
+        stream->new_buffer_events);
   }
-  for (auto *event : events) {
-    std::scoped_lock lock(event->mutex);
-    event->registered = false;
-    event->source = nullptr;
-    event->new_buffer_queue.clear();
-    event->condition.notify_all();
-  }
-  release_events(events);
 
   {
     std::scoped_lock lock(device->mutex);
@@ -599,28 +565,19 @@ GenTL::GC_ERROR close_device_handle(DevHandleData *device) {
   }
   if (stream != nullptr) {
     const auto result = close_stream_handle_locked(stream);
-    if (result != GenTL::GC_ERR_SUCCESS) return result;
+    if (result != GenTL::GC_ERR_SUCCESS)
+      return result;
   }
 
   std::string error_text;
   if (!Runtime::instance().close_device(device->device, &error_text))
     return io_error(error_text);
 
-  std::vector<EventHandleData *> events;
   {
     std::scoped_lock lock(device->remote_port->mutex);
-    events =
-        retain_events_locked(device->remote_port->feature_invalidate_events);
-    device->remote_port->feature_invalidate_events.clear();
+    gentl_producer_core::runtime::retire_events_locked(
+        device->remote_port->feature_invalidate_events);
   }
-  for (auto *event : events) {
-    std::scoped_lock lock(event->mutex);
-    event->registered = false;
-    event->source = nullptr;
-    event->feature_invalidate_queue.clear();
-    event->condition.notify_all();
-  }
-  release_events(events);
 
   Runtime::instance().release_device_open(device->device.id, device->access);
   auto *parent = device->parent;
@@ -643,7 +600,8 @@ GenTL::GC_ERROR close_interface_handle(IfHandleData *iface) {
   }
   for (auto *device : devices) {
     const auto result = close_device_handle(device);
-    if (result != GenTL::GC_ERR_SUCCESS) return result;
+    if (result != GenTL::GC_ERR_SUCCESS)
+      return result;
   }
 
   auto *parent = iface->parent;
@@ -665,7 +623,8 @@ GenTL::GC_ERROR close_tl_handle(TlHandleData *tl) {
   }
   if (iface != nullptr) {
     const auto result = close_interface_handle(iface);
-    if (result != GenTL::GC_ERR_SUCCESS) return result;
+    if (result != GenTL::GC_ERR_SUCCESS)
+      return result;
   }
   delete tl;
   Runtime::instance().release_system_open();
@@ -698,392 +657,8 @@ GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE GCReadPort(PORT_HANDLE, uint64_t, void *,
 GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE GCWritePort(PORT_HANDLE, uint64_t,
                                                   const void *, size_t *);
 
-GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE GCRegisterEvent(EVENTSRC_HANDLE hEventSrc,
-                                                      EVENT_TYPE iEventID,
-                                                      EVENT_HANDLE *phEvent) {
-  GENTL_REQUIRE_INITIALIZED();
-  if (phEvent == nullptr) {
-    return GC_ERR_INVALID_PARAMETER;
-  }
-
-  if (iEventID == EVENT_NEW_BUFFER) {
-    auto *stream = gentl_producer_core::runtime::Runtime::as_ds(
-        static_cast<DS_HANDLE>(hEventSrc));
-    if (stream == nullptr) {
-      return gentl_producer_core::runtime::invalid_handle();
-    }
-
-    auto *event =
-        new gentl_producer_core::runtime::EventHandleData(stream, iEventID);
-    {
-      std::scoped_lock lock(stream->mutex);
-      if (!stream->new_buffer_events.empty()) {
-        delete event;
-        return GC_ERR_RESOURCE_IN_USE;
-      }
-      stream->new_buffer_events.push_back(event);
-    }
-    gentl_producer_core::runtime::Runtime::instance().register_event_handle(
-        event);
-    *phEvent = event;
-    return GC_ERR_SUCCESS;
-  }
-
-  if (iEventID == EVENT_FEATURE_INVALIDATE) {
-    auto *port = gentl_producer_core::runtime::Runtime::as_port(
-        static_cast<PORT_HANDLE>(hEventSrc));
-    if (port == nullptr ||
-        port->port_kind !=
-            gentl_producer_core::runtime::PortKind::kRemoteDevice) {
-      return gentl_producer_core::runtime::invalid_handle();
-    }
-
-    auto *event =
-        new gentl_producer_core::runtime::EventHandleData(port, iEventID);
-    {
-      std::scoped_lock lock(port->mutex);
-      if (!port->feature_invalidate_events.empty()) {
-        delete event;
-        return GC_ERR_RESOURCE_IN_USE;
-      }
-      port->feature_invalidate_events.push_back(event);
-    }
-    gentl_producer_core::runtime::Runtime::instance().register_event_handle(
-        event);
-    *phEvent = event;
-    return GC_ERR_SUCCESS;
-  }
-
-  return gentl_producer_core::runtime::not_implemented(
-      "only EVENT_NEW_BUFFER and EVENT_FEATURE_INVALIDATE are implemented");
-}
-
-GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE
-GCUnregisterEvent(EVENTSRC_HANDLE hEventSrc, EVENT_TYPE iEventID) {
-  GENTL_REQUIRE_INITIALIZED();
-  std::vector<gentl_producer_core::runtime::EventHandleData *> removed;
-
-  if (iEventID == EVENT_NEW_BUFFER) {
-    auto *stream = gentl_producer_core::runtime::Runtime::as_ds(
-        static_cast<DS_HANDLE>(hEventSrc));
-    if (stream == nullptr) {
-      return gentl_producer_core::runtime::invalid_handle();
-    }
-
-    {
-      std::scoped_lock lock(stream->mutex);
-      auto &events = stream->new_buffer_events;
-      auto end = std::remove_if(
-          events.begin(), events.end(),
-          [&](gentl_producer_core::runtime::EventHandleData *event) {
-            if (event->event_type != iEventID) {
-              return false;
-            }
-            gentl_producer_core::runtime::retain_event(event);
-            removed.push_back(event);
-            return true;
-          });
-      events.erase(end, events.end());
-    }
-  } else if (iEventID == EVENT_FEATURE_INVALIDATE) {
-    auto *port = gentl_producer_core::runtime::Runtime::as_port(
-        static_cast<PORT_HANDLE>(hEventSrc));
-    if (port == nullptr ||
-        port->port_kind !=
-            gentl_producer_core::runtime::PortKind::kRemoteDevice) {
-      return gentl_producer_core::runtime::invalid_handle();
-    }
-
-    {
-      std::scoped_lock lock(port->mutex);
-      auto &events = port->feature_invalidate_events;
-      auto end = std::remove_if(
-          events.begin(), events.end(),
-          [&](gentl_producer_core::runtime::EventHandleData *event) {
-            if (event->event_type != iEventID) {
-              return false;
-            }
-            gentl_producer_core::runtime::retain_event(event);
-            removed.push_back(event);
-            return true;
-          });
-      events.erase(end, events.end());
-    }
-  } else {
-    return GC_ERR_NOT_AVAILABLE;
-  }
-
-  for (auto *event : removed) {
-    std::scoped_lock lock(event->mutex);
-    event->registered = false;
-    event->source = nullptr;
-    event->new_buffer_queue.clear();
-    event->feature_invalidate_queue.clear();
-    event->condition.notify_all();
-  }
-  gentl_producer_core::runtime::release_events(removed);
-  return GC_ERR_SUCCESS;
-}
-
-GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE EventGetData(EVENT_HANDLE hEvent,
-                                                   void *pBuffer,
-                                                   size_t *piSize,
-                                                   uint64_t iTimeout) {
-  GENTL_REQUIRE_INITIALIZED();
-  auto event_reference = gentl_producer_core::runtime::acquire_event(hEvent);
-  auto *event = event_reference.get();
-  if (event == nullptr) {
-    return gentl_producer_core::runtime::invalid_handle();
-  }
-  if (piSize == nullptr) {
-    return GC_ERR_INVALID_PARAMETER;
-  }
-
-  const auto deadline = iTimeout == GENTL_INFINITE
-                            ? std::chrono::steady_clock::time_point::max()
-                            : std::chrono::steady_clock::now() +
-                                  std::chrono::milliseconds(iTimeout);
-  for (;;) {
-    std::unique_lock lock(event->mutex);
-    auto has_payload = [&]() {
-      switch (event->event_type) {
-      case EVENT_NEW_BUFFER:
-        return !event->new_buffer_queue.empty();
-      case EVENT_FEATURE_INVALIDATE:
-        return !event->feature_invalidate_queue.empty();
-      default:
-        return false;
-      }
-    };
-    auto ready = [&]() { return has_payload() || !event->registered; };
-
-    bool signaled = false;
-    if (iTimeout == GENTL_INFINITE) {
-      event->condition.wait(lock, ready);
-      signaled = has_payload();
-    } else {
-      signaled =
-          event->condition.wait_until(lock, deadline, ready) && has_payload();
-    }
-
-    if (!signaled) {
-      return GC_ERR_TIMEOUT;
-    }
-
-    if (event->event_type == EVENT_NEW_BUFFER) {
-      const size_t required_size = sizeof(EVENT_NEW_BUFFER_DATA);
-      if (pBuffer != nullptr && *piSize < required_size) {
-        *piSize = required_size;
-        return GC_ERR_BUFFER_TOO_SMALL;
-      }
-
-      // Wait without the stream lock, then transfer queue ownership under the
-      // same stream -> event order used by publication and DSFlushQueue.
-      auto *stream = static_cast<gentl_producer_core::runtime::DsHandleData *>(
-          event->source);
-      if (stream == nullptr || !event->registered)
-        return GC_ERR_TIMEOUT;
-      lock.unlock();
-      std::scoped_lock stream_lock(stream->mutex);
-      lock.lock();
-      if (!event->registered || event->source != stream)
-        return GC_ERR_TIMEOUT;
-      if (event->new_buffer_queue.empty())
-        continue; // A concurrent discard consumed it; retain the original
-                  // deadline.
-      const auto payload = event->new_buffer_queue.front();
-      event->new_buffer_queue.pop_front();
-      if (auto *delivered = gentl_producer_core::runtime::Runtime::as_buffer(
-              payload.BufferHandle);
-          delivered != nullptr) {
-        delivered->awaiting_delivery = false;
-      }
-      // A null destination discards the event and releases the output buffer.
-      if (pBuffer != nullptr)
-        std::memcpy(pBuffer, &payload, required_size);
-      *piSize = pBuffer != nullptr ? required_size : 0;
-      return GC_ERR_SUCCESS;
-    }
-
-    if (event->event_type == EVENT_FEATURE_INVALIDATE) {
-      const auto &payload = event->feature_invalidate_queue.front();
-      const size_t required_size = payload.size() + 1U;
-      if (pBuffer != nullptr && *piSize < required_size) {
-        *piSize = required_size;
-        return GC_ERR_BUFFER_TOO_SMALL;
-      }
-      if (pBuffer != nullptr)
-        std::memcpy(pBuffer, payload.c_str(), required_size);
-      event->feature_invalidate_queue.pop_front();
-      *piSize = pBuffer != nullptr ? required_size : 0;
-      return GC_ERR_SUCCESS;
-    }
-
-    return GC_ERR_NOT_AVAILABLE;
-  }
-}
-
-GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE
-EventGetDataInfo(EVENT_HANDLE hEvent, const void *pInBuffer, size_t iInSize,
-                 EVENT_DATA_INFO_CMD iInfoCmd, INFO_DATATYPE *piType,
-                 void *pOutBuffer, size_t *piOutSize) {
-  GENTL_REQUIRE_INITIALIZED();
-  auto event_reference = gentl_producer_core::runtime::acquire_event(hEvent);
-  auto *event = event_reference.get();
-  if (event == nullptr) {
-    return gentl_producer_core::runtime::invalid_handle();
-  }
-  if (pInBuffer == nullptr || iInSize == 0U) {
-    return GC_ERR_INVALID_PARAMETER;
-  }
-
-  if (event->event_type == EVENT_NEW_BUFFER) {
-    if (iInSize < sizeof(EVENT_NEW_BUFFER_DATA)) {
-      return GC_ERR_INVALID_PARAMETER;
-    }
-
-    const auto *payload = static_cast<const EVENT_NEW_BUFFER_DATA *>(pInBuffer);
-    auto *buffer =
-        gentl_producer_core::runtime::Runtime::as_buffer(payload->BufferHandle);
-    if (buffer == nullptr) {
-      return gentl_producer_core::runtime::invalid_handle();
-    }
-
-    switch (iInfoCmd) {
-    case EVENT_DATA_ID:
-      return gentl_producer_core::runtime::info_string("NewBuffer", piType,
-                                                       pOutBuffer, piOutSize);
-    case EVENT_DATA_VALUE:
-      return gentl_producer_core::runtime::info_scalar<void *>(
-          payload->pUserPointer, INFO_DATATYPE_PTR, piType, pOutBuffer,
-          piOutSize);
-    case EVENT_DATA_NUMID:
-      return gentl_producer_core::runtime::info_scalar<uint64_t>(
-          buffer->frame_id, INFO_DATATYPE_UINT64, piType, pOutBuffer,
-          piOutSize);
-    default:
-      return GC_ERR_INVALID_ID;
-    }
-  }
-
-  if (event->event_type == EVENT_FEATURE_INVALIDATE) {
-    const std::string feature_name(
-        static_cast<const char *>(pInBuffer),
-        strnlen(static_cast<const char *>(pInBuffer), iInSize));
-    switch (iInfoCmd) {
-    case EVENT_DATA_ID:
-    case EVENT_DATA_VALUE:
-      return gentl_producer_core::runtime::info_string(feature_name, piType,
-                                                       pOutBuffer, piOutSize);
-    case EVENT_DATA_NUMID:
-      return gentl_producer_core::runtime::info_scalar<uint64_t>(
-          0, INFO_DATATYPE_UINT64, piType, pOutBuffer, piOutSize);
-    default:
-      return GC_ERR_INVALID_ID;
-    }
-  }
-
-  return GC_ERR_NOT_AVAILABLE;
-}
-
-GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE EventGetInfo(EVENT_HANDLE hEvent,
-                                                   EVENT_INFO_CMD iInfoCmd,
-                                                   INFO_DATATYPE *piType,
-                                                   void *pBuffer,
-                                                   size_t *piSize) {
-  GENTL_REQUIRE_INITIALIZED();
-  auto event_reference = gentl_producer_core::runtime::acquire_event(hEvent);
-  auto *event = event_reference.get();
-  if (event == nullptr) {
-    return gentl_producer_core::runtime::invalid_handle();
-  }
-
-  std::scoped_lock lock(event->mutex);
-  const auto queue_size = event->event_type == EVENT_NEW_BUFFER
-                              ? event->new_buffer_queue.size()
-                              : event->feature_invalidate_queue.size();
-  const auto size_max = event->event_type == EVENT_NEW_BUFFER
-                            ? sizeof(EVENT_NEW_BUFFER_DATA)
-                            : static_cast<size_t>(128);
-  switch (iInfoCmd) {
-  case EVENT_EVENT_TYPE:
-    return gentl_producer_core::runtime::info_scalar<int32_t>(
-        event->event_type, INFO_DATATYPE_INT32, piType, pBuffer, piSize);
-  case EVENT_NUM_IN_QUEUE:
-    return gentl_producer_core::runtime::info_scalar<size_t>(
-        queue_size, INFO_DATATYPE_SIZET, piType, pBuffer, piSize);
-  case EVENT_NUM_FIRED:
-    return gentl_producer_core::runtime::info_scalar<uint64_t>(
-        event->fired_count, INFO_DATATYPE_UINT64, piType, pBuffer, piSize);
-  case EVENT_SIZE_MAX:
-  case EVENT_INFO_DATA_SIZE_MAX:
-    return gentl_producer_core::runtime::info_scalar<size_t>(
-        size_max, INFO_DATATYPE_SIZET, piType, pBuffer, piSize);
-  default:
-    return GC_ERR_INVALID_ID;
-  }
-}
-
-GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE EventFlush(EVENT_HANDLE hEvent) {
-  GENTL_REQUIRE_INITIALIZED();
-  auto event_reference = gentl_producer_core::runtime::acquire_event(hEvent);
-  auto *event = event_reference.get();
-  if (event == nullptr) {
-    return gentl_producer_core::runtime::invalid_handle();
-  }
-  std::unique_lock event_lock(event->mutex);
-  if (event->event_type != EVENT_NEW_BUFFER || event->source == nullptr ||
-      !event->registered) {
-    event->new_buffer_queue.clear();
-    event->feature_invalidate_queue.clear();
-    return GC_ERR_SUCCESS;
-  }
-  auto *stream =
-      static_cast<gentl_producer_core::runtime::DsHandleData *>(event->source);
-  event_lock.unlock();
-  std::scoped_lock stream_lock(stream->mutex);
-  event_lock.lock();
-  if (event->registered && event->source == stream) {
-#ifdef GENTL_RUNTIME_TEST_HOOKS
-    gentl_producer_core::runtime::buffer_publication_test_hook(2);
-#endif
-    for (const auto &payload : event->new_buffer_queue) {
-      auto *buffer = gentl_producer_core::runtime::Runtime::as_buffer(
-          payload.BufferHandle);
-      if (buffer == nullptr)
-        continue;
-      buffer->awaiting_delivery = false;
-      buffer->has_new_data = false;
-      buffer->is_incomplete = false;
-      buffer->size_filled = 0;
-    }
-  }
-  event->new_buffer_queue.clear();
-  event->feature_invalidate_queue.clear();
-  return GC_ERR_SUCCESS;
-}
-
-GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE EventKill(EVENT_HANDLE hEvent) {
-  GENTL_REQUIRE_INITIALIZED();
-  auto *event =
-      gentl_producer_core::runtime::Runtime::instance().retire_event_handle(
-          hEvent);
-  if (event == nullptr) {
-    return gentl_producer_core::runtime::invalid_handle();
-  }
-
-  gentl_producer_core::runtime::detach_event_from_source(event);
-  {
-    std::scoped_lock lock(event->mutex);
-    event->registered = false;
-    event->source = nullptr;
-    event->new_buffer_queue.clear();
-    event->feature_invalidate_queue.clear();
-    event->condition.notify_all();
-  }
-  gentl_producer_core::runtime::release_event(event);
-  return GC_ERR_SUCCESS;
-}
+namespace EventRuntime = gentl_producer_core::runtime;
+#include "gentl_producer_core/detail/event_exports.inc"
 
 GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE TLClose(TL_HANDLE hTL) {
   GENTL_REQUIRE_INITIALIZED();
@@ -1268,8 +843,9 @@ DSAnnounceBuffer(DS_HANDLE hDataStream, void *pBuffer, size_t iSize,
     return GC_ERR_INVALID_PARAMETER;
   }
   std::scoped_lock lock(stream->mutex);
-  const auto native_count = gentl_producer_core::runtime::Runtime::instance()
-                                .native_buffer_count(stream->parent->device);
+  const auto native_count =
+      gentl_producer_core::runtime::Runtime::instance().native_buffer_count(
+          stream->parent->device);
   if (native_count != 0)
     return gentl_producer_core::runtime::not_implemented(
         "native DMA requires DSAllocAndAnnounceBuffer");
@@ -1320,8 +896,9 @@ DSAllocAndAnnounceBuffer(DS_HANDLE hDataStream, size_t iSize, void *pPrivate,
   }
 
   std::scoped_lock lock(stream->mutex);
-  const auto native_count = gentl_producer_core::runtime::Runtime::instance()
-                                .native_buffer_count(stream->parent->device);
+  const auto native_count =
+      gentl_producer_core::runtime::Runtime::instance().native_buffer_count(
+          stream->parent->device);
   if (native_count != 0 && (stream->acquisition_session_active ||
                             stream->buffers.size() >= native_count))
     return gentl_producer_core::runtime::resource_in_use(
@@ -1348,8 +925,9 @@ DSAllocAndAnnounceBuffer(DS_HANDLE hDataStream, size_t iSize, void *pPrivate,
           stream, nullptr, iSize, pPrivate, native_count == 0);
   if (native_count != 0) {
     std::string error;
-    buffer->base = gentl_producer_core::runtime::Runtime::instance()
-                       .allocate_native_buffer(stream->parent->device, iSize, &error);
+    buffer->base =
+        gentl_producer_core::runtime::Runtime::instance()
+            .allocate_native_buffer(stream->parent->device, iSize, &error);
     if (buffer->base == nullptr)
       return gentl_producer_core::runtime::invalid_buffer(error);
     buffer->producer_owned = true;
@@ -1399,8 +977,8 @@ GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE DSFlushQueue(DS_HANDLE hDataStream,
     }
     if ((iOperation == ACQ_QUEUE_ALL_TO_INPUT ||
          iOperation == ACQ_QUEUE_UNQUEUED_TO_INPUT) &&
-        gentl_producer_core::runtime::Runtime::instance()
-            .native_buffer_count(stream->parent->device) != 0)
+        gentl_producer_core::runtime::Runtime::instance().native_buffer_count(
+            stream->parent->device) != 0)
       return gentl_producer_core::runtime::not_implemented(
           "native DMA slots must be returned individually with DSQueueBuffer");
     events = gentl_producer_core::runtime::retain_events_locked(
@@ -1510,8 +1088,9 @@ DSStartAcquisition(DS_HANDLE hDataStream, ACQ_START_FLAGS iStartFlags,
                                      &error_text)) {
       return gentl_producer_core::runtime::io_error(error_text);
     }
-    const auto native_count = gentl_producer_core::runtime::Runtime::instance()
-                                  .native_buffer_count(stream->parent->device);
+    const auto native_count =
+        gentl_producer_core::runtime::Runtime::instance().native_buffer_count(
+            stream->parent->device);
     if (stream->buffers.size() < std::max<std::size_t>(1, native_count)) {
       return gentl_producer_core::runtime::invalid_buffer(
           "fewer than STREAM_INFO_BUF_ANNOUNCE_MIN buffers are announced");
@@ -1529,20 +1108,24 @@ DSStartAcquisition(DS_HANDLE hDataStream, ACQ_START_FLAGS iStartFlags,
       return gentl_producer_core::runtime::invalid_buffer(
           "buffer base does not meet stream alignment");
     }
-    const auto order = gentl_producer_core::runtime::Runtime::instance()
-                           .completion_order(stream->parent->device);
+    const auto order =
+        gentl_producer_core::runtime::Runtime::instance().completion_order(
+            stream->parent->device);
     std::shared_ptr<gentl_producer_core::runtime::CompletionWakeup> wakeup;
     if (order == gentl_producer_core::BufferCompletionOrder::kAny) {
-      wakeup = std::make_shared<gentl_producer_core::runtime::CompletionWakeup>();
-      if (!gentl_producer_core::runtime::Runtime::instance().set_completion_callback(
-              stream->parent->device, [wakeup]() noexcept { wakeup->notify(); }))
+      wakeup =
+          std::make_shared<gentl_producer_core::runtime::CompletionWakeup>();
+      if (!gentl_producer_core::runtime::Runtime::instance()
+               .set_completion_callback(
+                   stream->parent->device,
+                   [wakeup]() noexcept { wakeup->notify(); }))
         wakeup.reset();
     }
     if (!gentl_producer_core::runtime::Runtime::instance().start_stream(
             stream->parent->device, &error_text)) {
       if (wakeup)
-        gentl_producer_core::runtime::Runtime::instance().set_completion_callback(
-            stream->parent->device, {});
+        gentl_producer_core::runtime::Runtime::instance()
+            .set_completion_callback(stream->parent->device, {});
       return gentl_producer_core::runtime::io_error(error_text);
     }
     gentl_producer_core::runtime::apply_stream_description_locked(stream,
@@ -1567,8 +1150,8 @@ DSStartAcquisition(DS_HANDLE hDataStream, ACQ_START_FLAGS iStartFlags,
     }
     const auto rollback_start = [&](const std::string &error) {
       auto &runtime = gentl_producer_core::runtime::Runtime::instance();
-      stream->stop_result = runtime.stop_stream(stream->parent->device,
-                                                &stream->stop_error);
+      stream->stop_result =
+          runtime.stop_stream(stream->parent->device, &stream->stop_error);
       stream->stop_attempted = true;
       if (stream->stop_result.buffers_released) {
         gentl_producer_core::runtime::return_sdk_queue_to_input_locked(stream);
@@ -1576,8 +1159,8 @@ DSStartAcquisition(DS_HANDLE hDataStream, ACQ_START_FLAGS iStartFlags,
           runtime.set_completion_callback(stream->parent->device, {});
         stream->completion_wakeup.reset();
       }
-      const bool retired = stream->stop_result.success &&
-                           stream->stop_result.buffers_released;
+      const bool retired =
+          stream->stop_result.success && stream->stop_result.buffers_released;
       stream->worker_running = false;
       stream->is_acquiring = false;
       stream->acquisition_session_active = !retired;
@@ -1627,8 +1210,9 @@ DSStopAcquisition(DS_HANDLE hDataStream, ACQ_STOP_FLAGS iStopFlags) {
 
   std::scoped_lock configuration_lock(stream->parent->configuration_mutex);
   std::scoped_lock lifecycle_lock(stream->lifecycle_mutex);
-  const bool cancel_wait = gentl_producer_core::runtime::Runtime::instance()
-                               .cancel_wait_on_stop(stream->parent->device);
+  const bool cancel_wait =
+      gentl_producer_core::runtime::Runtime::instance().cancel_wait_on_stop(
+          stream->parent->device);
   gentl_producer_core::StopResult result;
   bool retry_completed_stop = false;
   {
@@ -1644,9 +1228,11 @@ DSStopAcquisition(DS_HANDLE hDataStream, ACQ_STOP_FLAGS iStopFlags) {
       gentl_producer_core::runtime::notify_stream_work_locked(stream);
     }
     if (iStopFlags == ACQ_STOP_FLAGS_KILL || cancel_wait)
-      result = gentl_producer_core::runtime::retire_backend_locked(stream, true);
+      result =
+          gentl_producer_core::runtime::retire_backend_locked(stream, true);
   }
-  if (stream->worker.joinable()) stream->worker.join();
+  if (stream->worker.joinable())
+    stream->worker.join();
   if (iStopFlags == ACQ_STOP_FLAGS_DEFAULT && !cancel_wait) {
     // DEFAULT finishes the current buffer before retiring the SDK queue. A
     // failure first observed during this stop is returned, never auto-retried.
@@ -1656,8 +1242,9 @@ DSStopAcquisition(DS_HANDLE hDataStream, ACQ_STOP_FLAGS iStopFlags) {
   }
   std::string error_text = stream->stop_error;
   if (!result.buffers_released)
-    return gentl_producer_core::runtime::io_error(error_text.empty()
-        ? "backend did not release stream buffers" : error_text);
+    return gentl_producer_core::runtime::io_error(
+        error_text.empty() ? "backend did not release stream buffers"
+                           : error_text);
   gentl_producer_core::runtime::clear_completion_callback(stream);
   bool stopped = result.success;
 
@@ -1666,7 +1253,8 @@ DSStopAcquisition(DS_HANDLE hDataStream, ACQ_STOP_FLAGS iStopFlags) {
   {
     std::scoped_lock lock(stream->mutex);
     if (!cancel_wait && stream->kill_requested && !stream->sdk_queue.empty() &&
-        stream->completion_order == gentl_producer_core::BufferCompletionOrder::kFifo) {
+        stream->completion_order ==
+            gentl_producer_core::BufferCompletionOrder::kFifo) {
       incomplete_buffer = stream->sdk_queue.front();
       stream->sdk_queue.pop_front();
       incomplete_buffer->is_sdk_queued = false;
@@ -1702,8 +1290,8 @@ DSStopAcquisition(DS_HANDLE hDataStream, ACQ_STOP_FLAGS iStopFlags) {
       error_text = stream->worker_error;
       // Report the fault once while leaving native consumers a successful
       // stop retry before they discard or revoke the DMA buffers.
-      if (gentl_producer_core::runtime::Runtime::instance()
-              .native_buffer_count(stream->parent->device) != 0) {
+      if (gentl_producer_core::runtime::Runtime::instance().native_buffer_count(
+              stream->parent->device) != 0) {
         stream->worker_error.clear();
         stream->acquisition_session_active = true;
       }
@@ -1772,8 +1360,8 @@ GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE DSGetInfo(DS_HANDLE hDataStream,
         piSize);
   case STREAM_INFO_DEFINES_PAYLOADSIZE:
     return gentl_producer_core::runtime::info_scalar<bool8_t>(
-        gentl_producer_core::runtime::Runtime::instance()
-            .native_buffer_count(stream->parent->device) != 0,
+        gentl_producer_core::runtime::Runtime::instance().native_buffer_count(
+            stream->parent->device) != 0,
         INFO_DATATYPE_BOOL8, piType, pBuffer, piSize);
   case STREAM_INFO_TLTYPE:
     return gentl_producer_core::runtime::info_string(
@@ -1837,8 +1425,8 @@ GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE DSRevokeBuffer(DS_HANDLE hDataStream,
   std::string error;
   if (!gentl_producer_core::runtime::Runtime::instance().revoke_buffer(
           stream->parent->device, buffer->base, &error)) {
-    return gentl_producer_core::runtime::busy(error.empty()
-        ? "backend still retains the buffer" : error);
+    return gentl_producer_core::runtime::busy(
+        error.empty() ? "backend still retains the buffer" : error);
   }
   stream->input_queue.erase(std::remove(stream->input_queue.begin(),
                                         stream->input_queue.end(), buffer),

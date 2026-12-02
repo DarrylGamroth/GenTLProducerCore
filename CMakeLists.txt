@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(GenTLProducerCore VERSION 0.2.6 LANGUAGES CXX)
+project(GenTLProducerCore VERSION 0.2.8 LANGUAGES CXX)
 
 option(GENTL_CORE_COVERAGE "Enable GCC coverage for GenTLProducerCore" OFF)
 if(GENTL_CORE_COVERAGE)
@@ -93,11 +93,13 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     "${CMAKE_CURRENT_BINARY_DIR}/GenTLProducerCoreConfigVersion.cmake"
     cmake/GenTLHeaders.cmake
     DESTINATION "${GENTL_PRODUCER_CORE_CMAKE_DIR}")
-  install(FILES LICENSE README.md docs/EMVA_DEPENDENCIES.md
-    DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/doc/libgentl-producer-core-dev")
+  set(GENTL_PRODUCER_CORE_DOC_DIR
+      "${CMAKE_INSTALL_DATAROOTDIR}/doc/libgentl-producer-core-dev")
+  install(FILES LICENSE README.md DESTINATION "${GENTL_PRODUCER_CORE_DOC_DIR}")
+  install(FILES docs/PRODUCER_GUIDE.md docs/EMVA_DEPENDENCIES.md
+    DESTINATION "${GENTL_PRODUCER_CORE_DOC_DIR}/docs")
 endif()
 
-include(CTest)
 if(BUILD_TESTING)
   add_library(gentl_runtime_path_test_module MODULE tests/runtime_path_module.cpp)
   target_link_libraries(gentl_runtime_path_test_module PRIVATE gentl_producer_core)

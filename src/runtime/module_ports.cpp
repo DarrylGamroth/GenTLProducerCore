@@ -37,9 +37,9 @@ std::uint64_t device_access_value(GenTL::DEVICE_ACCESS_FLAGS access) {
 
 std::size_t queued_buffer_count_locked(const DsHandleData *stream) {
 #if defined(GENTL_RUNTIME_COPY)
-  const auto active = static_cast<std::size_t>(std::count_if(
-      stream->buffers.begin(), stream->buffers.end(),
-      [](const auto &buffer) { return buffer->is_acquiring; }));
+  const auto active = static_cast<std::size_t>(
+      std::count_if(stream->buffers.begin(), stream->buffers.end(),
+                    [](const auto &buffer) { return buffer->is_acquiring; }));
   return stream->input_queue.size() + active;
 #else
   return stream->input_queue.size() + stream->sdk_queue.size();
@@ -201,7 +201,6 @@ std::unique_ptr<PortModel> make_dev_port_model(const BackendInfo &backend_info,
       std::move(registers));
 }
 
-
 std::unique_ptr<PortModel> make_tl_port_model(const BackendInfo &backend_info,
                                               TlHandleData *system) {
   std::vector<PortModel::RegisterRegion> registers;
@@ -279,16 +278,16 @@ std::unique_ptr<PortModel> make_ds_port_model(const BackendInfo &backend_info,
                            : GenTL::GC_ERR_INVALID_VALUE;
       }));
   registers.push_back(integer_register(0x0098, stream_integer([stream] {
-    return buffer_announce_minimum_locked(stream);
-  })));
+                                         return buffer_announce_minimum_locked(
+                                             stream);
+                                       })));
   registers.push_back(integer_register(
       0x00a0, stream_integer([stream] { return stream->delivered_count; })));
   registers.push_back(integer_register(
       0x00a8, stream_integer([stream] { return stream->underrun_count; })));
   registers.push_back(integer_register(
-      0x00b0, stream_integer([stream] {
-        return queued_buffer_count_locked(stream);
-      })));
+      0x00b0,
+      stream_integer([stream] { return queued_buffer_count_locked(stream); })));
   registers.push_back(integer_register(
       0x00b8, stream_integer([stream] {
         return static_cast<std::size_t>(std::count_if(
@@ -316,6 +315,5 @@ std::unique_ptr<PortModel> make_ds_port_model(const BackendInfo &backend_info,
       producer_definition().stream.filename, producer_definition().stream.xml,
       std::move(registers));
 }
-
 
 } // namespace gentl_producer_core::runtime

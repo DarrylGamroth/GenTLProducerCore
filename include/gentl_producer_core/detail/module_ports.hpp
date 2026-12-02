@@ -12,16 +12,16 @@ struct IfHandleData;
 struct DevHandleData;
 struct DsHandleData;
 
-using gentl_producer_core::PortDescriptor;
-using gentl_producer_core::PortUrlInfo;
-using gentl_producer_core::XmlFileInfo;
 using gentl_producer_core::cti_runtime_directory;
 using gentl_producer_core::cti_runtime_path;
 using gentl_producer_core::integer_register;
 using gentl_producer_core::make_descriptor;
 using gentl_producer_core::make_embedded_xml_port;
 using gentl_producer_core::make_file_urls;
+using gentl_producer_core::PortDescriptor;
+using gentl_producer_core::PortUrlInfo;
 using gentl_producer_core::string_register;
+using gentl_producer_core::XmlFileInfo;
 
 // Caller holds the device configuration mutex and, when changing a stream,
 // its mutex. Workers never acquire the configuration mutex.
