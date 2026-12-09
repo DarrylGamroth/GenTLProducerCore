@@ -929,13 +929,18 @@ void check_event_waits(DS_HANDLE stream) {
 void check_open_close() {
   assert(TLOpen(nullptr) == GC_ERR_NOT_INITIALIZED);
   assert(GCCloseLib() == GC_ERR_NOT_INITIALIZED);
+  GC_ERROR error = GC_ERR_SUCCESS;
+  std::size_t size = 0;
+  assert(GCGetLastError(&error, nullptr, &size) == GC_ERR_NOT_INITIALIZED);
   controls.fail_init = true;
   assert(GCInitLib() == GC_ERR_NOT_AVAILABLE);
+  assert(GCGetLastError(nullptr, nullptr, &size) == GC_ERR_INVALID_PARAMETER);
+  expect_error(GC_ERR_NOT_AVAILABLE, "mock initialization failure");
   controls.fail_init = false;
   assert(GCInitLib() == GC_ERR_SUCCESS);
+  expect_error(GC_ERR_NOT_AVAILABLE, "mock initialization failure");
   assert(GCInitLib() == GC_ERR_RESOURCE_IN_USE);
   expect_error(GC_ERR_RESOURCE_IN_USE, "already initialized");
-  std::size_t size = 0;
   assert(GCGetLastError(nullptr, nullptr, &size) == GC_ERR_INVALID_PARAMETER);
   assert(TLOpen(nullptr) == GC_ERR_INVALID_PARAMETER);
 
@@ -1052,6 +1057,7 @@ void check_open_close() {
   assert(EventKill(stream_event) == GC_ERR_INVALID_HANDLE);
   assert(EventKill(feature_event) == GC_ERR_INVALID_HANDLE);
   assert(GCCloseLib() == GC_ERR_SUCCESS);
+  assert(GCGetLastError(&error, nullptr, &size) == GC_ERR_NOT_INITIALIZED);
 }
 
 } // namespace

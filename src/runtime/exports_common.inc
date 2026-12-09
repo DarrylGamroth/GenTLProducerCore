@@ -3,7 +3,10 @@
 GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE GCGetLastError(GC_ERROR *piErrorCode,
                                                      char *sErrText,
                                                      size_t *piSize) {
-  GENTL_REQUIRE_INITIALIZED();
+  // A failed GCInitLib leaves the producer uninitialized. Preserve its error.
+  if (!gentl_producer_core::runtime::Runtime::instance().can_get_last_error()) {
+    return GC_ERR_NOT_INITIALIZED;
+  }
   if (piErrorCode == nullptr || piSize == nullptr) {
     return GC_ERR_INVALID_PARAMETER;
   }

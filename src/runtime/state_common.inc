@@ -2,6 +2,7 @@
 
 GenTL::GC_ERROR Runtime::init() {
   std::scoped_lock lock(mutex_);
+  initialization_attempted_ = true;
   if (initialized_) {
     set_last_error(GenTL::GC_ERR_RESOURCE_IN_USE,
                    "GenTL library is already initialized");
@@ -31,6 +32,7 @@ GenTL::GC_ERROR Runtime::close() {
     return GenTL::GC_ERR_RESOURCE_IN_USE;
   }
   initialized_ = false;
+  initialization_attempted_ = false;
   system_open_ = false;
   cached_cameras_.clear();
   camera_list_valid_ = false;
@@ -42,6 +44,11 @@ GenTL::GC_ERROR Runtime::close() {
 bool Runtime::is_initialized() const {
   std::scoped_lock lock(mutex_);
   return initialized_;
+}
+
+bool Runtime::can_get_last_error() const {
+  std::scoped_lock lock(mutex_);
+  return initialization_attempted_;
 }
 
 bool Runtime::claim_system_open() {
