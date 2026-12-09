@@ -107,10 +107,11 @@ GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE EventGetData(EVENT_HANDLE hEvent,
     return GC_ERR_INVALID_PARAMETER;
   }
 
-  const auto deadline = iTimeout == GENTL_INFINITE
-                            ? std::chrono::steady_clock::time_point::max()
-                            : std::chrono::steady_clock::now() +
-                                  std::chrono::milliseconds(iTimeout);
+  const auto deadline =
+      iTimeout == GENTL_INFINITE
+          ? std::nullopt
+          : std::optional{std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(iTimeout)};
   std::unique_lock lock(event->mutex);
   const auto was_killed = [&] {
     if (event->pending_kills == 0)
@@ -138,7 +139,10 @@ GC_IMPORT_EXPORT GC_ERROR GC_CALLTYPE EventGetData(EVENT_HANDLE hEvent,
       const auto ready = [&] {
         return has_payload() || !event->registered || waiter.aborted;
       };
-      event->condition.wait_until(lock, deadline, ready);
+      if (deadline)
+        event->condition.wait_until(lock, *deadline, ready);
+      else
+        event->condition.wait(lock, ready);
       auto **pending = &event->waiters;
       while (*pending != &waiter)
         pending = &(*pending)->next;
