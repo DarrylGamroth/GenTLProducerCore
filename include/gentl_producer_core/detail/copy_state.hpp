@@ -191,6 +191,7 @@ public:
   GenTL::GC_ERROR init();
   GenTL::GC_ERROR close();
   bool is_initialized() const;
+  bool can_get_last_error() const;
   bool claim_system_open();
   void release_system_open();
 
@@ -265,6 +266,7 @@ private:
 
   mutable std::mutex mutex_;
   bool initialized_ = false;
+  bool initialization_attempted_ = false;
   bool system_open_ = false;
   std::unique_ptr<RuntimeBackend> backend_;
   DeviceList cached_cameras_;
